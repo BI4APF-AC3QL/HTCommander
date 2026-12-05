@@ -151,13 +151,22 @@ function renderMessages(){
 function notice(text){$('notice').textContent=text||'';}
 function send(op){if(socket&&socket.readyState===WebSocket.OPEN){socket.send(typeof op==='string'?op:'remote:'+JSON.stringify(op));return true;}return false;}
 function stopPtt(){pressed=false;transmitting=false;micGeneration++;send({op:'pttStop'});if(micStream)micStream.getTracks().forEach(t=>t.stop());if(micNode)micNode.disconnect();if(micSource)micSource.disconnect();if(micMute)micMute.disconnect();micStream=micNode=micSource=micMute=null;$('ptt').classList.remove('active');$('ptt').textContent='按住讲话';}
-function open(){socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/websocket.aspx');socket.binaryType='arraybuffer';
- socket.onopen=()=>{failed=0;$('connection').textContent='已连接主机';send({op:'media',lowBandwidth});lastStatePoll=Date.now();requestMap();if(listening)send('audioon');};
- socket.onmessage=event=>{if(typeof event.data!=='string'){playAudio(event.data);return;}
+function open(){
+ if(document.hidden)return;
+ if(socket&&(socket.readyState===WebSocket.CONNECTING||socket.readyState===WebSocket.OPEN))return;
+ clearTimeout(retry);retry=null;
+ const current=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/websocket.aspx');socket=current;current.binaryType='arraybuffer';
+ current.onopen=()=>{if(socket!==current){current.close();return;}failed=0;$('connection').textContent='已连接主机';send({op:'media',lowBandwidth});lastStatePoll=Date.now();requestMap();if(listening)send('audioon');};
+ current.onmessage=event=>{if(socket!==current)return;if(typeof event.data!=='string'){playAudio(event.data);return;}
   if(event.data.startsWith('remote:')){const msg=JSON.parse(event.data.slice(7));if(msg.clientId!==undefined)clientId=msg.clientId;if(msg.error){notice(msg.error);stopPtt();}if(msg.state){state=msg.state;render();}}
  };
- socket.onclose=async()=>{stopMicTest();stopPtt();stopPlayback();state={};render();$('connection').textContent='连接中断，正在重连';failed++;if(failed>=3){try{const r=await fetch('/remote.html',{cache:'no-store'});if(r.redirected){location.href='/login';return;}}catch(_){}}clearTimeout(retry);retry=setTimeout(open,3000);};
- socket.onerror=()=>socket.close();
+ current.onclose=()=>{if(socket!==current)return;socket=null;stopMicTest();stopPtt();stopPlayback();state={};render();$('connection').textContent='连接中断，正在重连';failed++;
+  // Schedule reconnection before checking the login session. A stalled HTTP
+  // request must never hold the WebSocket retry loop open.
+  clearTimeout(retry);retry=setTimeout(()=>{retry=null;open();},3000);
+  if(failed>=3)fetch('/remote.html',{cache:'no-store'}).then(r=>{if(r.redirected){clearTimeout(retry);retry=null;location.href='/login';}}).catch(()=>{});
+ };
+ current.onerror=()=>current.close();
 }
 $('controlRequest').onclick=()=>send({op:'requestControl'});
 $('controlRelease').onclick=()=>{stopPtt();send({op:'releaseControl'});};
@@ -281,7 +290,12 @@ $('micTest').onclick=async()=>{
 };
 $('ptt').addEventListener('pointerdown',async event=>{event.preventDefault();if(pressed||micTestBusy||$('ptt').disabled)return;pressed=true;$('ptt').setPointerCapture(event.pointerId);try{if(!await prepareMic()||!pressed)return;micPosition=0;send({op:'pttStart'});}catch(error){stopPtt();notice('麦克风失败：'+error.message);}});
 for(const name of ['pointerup','pointercancel','lostpointercapture'])$('ptt').addEventListener(name,()=>stopPtt());
-window.addEventListener('blur',()=>{stopMicTest();stopPtt();cancelPositionPreview();});document.addEventListener('visibilitychange',()=>{if(document.hidden){stopMicTest();stopPtt();cancelPositionPreview();positionGeneration++;}});window.addEventListener('pagehide',()=>{stopMicTest();stopPtt();cancelPositionPreview();positionGeneration++;if(micStream)micStream.getTracks().forEach(t=>t.stop());});
+let resumeAfterBackground=false;
+function resumeSocket(){if(document.hidden)return;resumeAfterBackground=false;clearTimeout(retry);retry=null;const stale=socket;socket=null;if(stale&&stale.readyState!==WebSocket.CLOSED)stale.close();open();}
+window.addEventListener('blur',()=>{stopMicTest();stopPtt();cancelPositionPreview();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){resumeAfterBackground=true;stopMicTest();stopPtt();cancelPositionPreview();positionGeneration++;}else if(resumeAfterBackground)resumeSocket();});
+window.addEventListener('pagehide',()=>{resumeAfterBackground=true;stopMicTest();stopPtt();cancelPositionPreview();positionGeneration++;if(micStream)micStream.getTracks().forEach(t=>t.stop());const stale=socket;socket=null;if(stale)stale.close();});
+window.addEventListener('pageshow',event=>{if(event.persisted||resumeAfterBackground)resumeSocket();});
 $('channel').onchange=()=>send({op:'channel',value:Number($('channel').value),vfo:'A'});
 $('scan').onclick=()=>send({op:'scan',value:!state.settings?.scan});
 let satelliteSignature='';
