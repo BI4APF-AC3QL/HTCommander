@@ -8,12 +8,12 @@
   "md5": "a6ce0131ce9a4574f1a248a501b57270",
   "recordCount": 1603930,
   "overlay": {
-    "version": "2026.11.29",
-    "sourceDate": 20261129,
+    "version": "2026.12.06",
+    "sourceDate": 20261206,
     "url": "https://github.com/BI4APF-AC3QL/HTCommander/releases/download/callsign-db/fcc_amateur_overlay.cdb.xz",
     "compressed": true,
-    "sizeBytes": 804812,
-    "md5": "63c88a749dde17faac11a99c64e1936f",
-    "recordCount": 42477
+    "sizeBytes": 993844,
+    "md5": "4ff90db09c54785d0753d30cd0d91703",
+    "recordCount": 53189
   }
 }
