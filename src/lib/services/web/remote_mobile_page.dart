@@ -27,19 +27,23 @@ const remoteMobilePage = r'''<!doctype html>
 </main><script>
 'use strict';
 const $=id=>document.getElementById(id);
-let socket,clientId=-1,state={},channels=[],listSignature='',retry=null,failed=0;
+let socket,clientId=-1,state={},channels=[],listSignature='',retry=null,failed=0,socketGeneration=0,lastMessageAt=0;
 let audio=null,gain=null,nextAudio=0,listening=false,micStream=null,micNode=null,micSource=null,micMute=null;
 let pressed=false,transmitting=false,micPosition=0,selected=-1,micGeneration=0;
 function notice(text){$('notice').textContent=text||'';}
 function send(op){if(socket&&socket.readyState===WebSocket.OPEN){socket.send(typeof op==='string'?op:'remote:'+JSON.stringify(op));return true;}return false;}
 function stopPtt(){pressed=false;transmitting=false;micGeneration++;send({op:'pttStop'});if(micStream)micStream.getTracks().forEach(t=>t.stop());if(micNode)micNode.disconnect();if(micSource)micSource.disconnect();if(micMute)micMute.disconnect();micStream=micNode=micSource=micMute=null;$('ptt').classList.remove('active');$('ptt').textContent='按住讲话';}
-function open(){socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/websocket.aspx');socket.binaryType='arraybuffer';
- socket.onopen=()=>{failed=0;$('connection').textContent='已连接电脑';send({op:'state'});if(listening)send('audioon');};
- socket.onmessage=event=>{if(typeof event.data!=='string'){playAudio(event.data);return;}
+function scheduleReconnect(){if(retry||document.hidden)return;const attempt=Math.min(failed,6);const base=Math.min(30000,1000*Math.pow(2,Math.max(0,attempt-1)));const delay=Math.round(base*(.8+Math.random()*.4));$('connection').textContent='连接中断，'+Math.ceil(delay/1000)+' 秒后重连';retry=setTimeout(()=>{retry=null;open();},delay);}
+async function checkLogin(){try{const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),4000);const response=await fetch('/remote.html?connection-check='+Date.now(),{credentials:'same-origin',cache:'no-store',signal:controller.signal});clearTimeout(timer);if(response.redirected||new URL(response.url).pathname==='/login'){location.replace('/login');}}catch(_) {}}
+function open(){clearTimeout(retry);retry=null;let current;const generation=++socketGeneration;
+ try{current=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/websocket.aspx');}catch(_){failed++;scheduleReconnect();return;}
+ socket=current;current.binaryType='arraybuffer';
+ current.onopen=()=>{if(generation!==socketGeneration)return;failed=0;lastMessageAt=Date.now();$('connection').textContent='已连接电脑';send({op:'state'});if(listening)send('audioon');};
+ current.onmessage=event=>{if(generation!==socketGeneration)return;lastMessageAt=Date.now();if(typeof event.data!=='string'){playAudio(event.data);return;}
   if(event.data.startsWith('remote:')){const msg=JSON.parse(event.data.slice(7));if(msg.clientId!==undefined)clientId=msg.clientId;if(msg.error){notice(msg.error);stopPtt();}if(msg.state){state=msg.state;render();}}
  };
- socket.onclose=async()=>{stopPtt();state={};render();$('connection').textContent='连接中断，正在重连';failed++;if(failed>=3){try{const r=await fetch('/remote.html',{cache:'no-store'});if(r.redirected){location.href='/login';return;}}catch(_){}}clearTimeout(retry);retry=setTimeout(open,3000);};
- socket.onerror=()=>socket.close();
+ current.onclose=()=>{if(generation!==socketGeneration)return;socket=null;stopPtt();state={};render();failed++;scheduleReconnect();if(failed>=3)void checkLogin();};
+ current.onerror=()=>{if(generation===socketGeneration)try{current.close();}catch(_){scheduleReconnect();}};
 }
 function render(){
  const connected=state.connected===true;const s=state.settings||{};channels=state.channels||[];
@@ -71,5 +75,8 @@ $('volume').onchange=()=>send({op:'volume',value:Number($('volume').value)});
 $('playback').oninput=()=>{if(gain)gain.gain.value=Number($('playback').value);};
 $('listen').onclick=async()=>{try{await context();listening=!listening;send(listening?'audioon':'audiooff');$('listen').textContent=listening?'停止收听':'开启收听';if(!listening&&audio)gain.gain.value=0;else if(gain)gain.gain.value=Number($('playback').value);}catch(error){notice(error.message);}};
 $('logout').onclick=async()=>{stopPtt();clearTimeout(retry);await fetch('/logout',{method:'POST'});location.href='/login';};
-setInterval(()=>{if(!document.hidden)send({op:'state'});},2000);open();
+setInterval(()=>{if(document.hidden||!socket||socket.readyState!==WebSocket.OPEN)return;if(Date.now()-lastMessageAt>15000){try{socket.close();}catch(_){}return;}send({op:'state'});},3000);
+window.addEventListener('online',()=>{if(!socket||socket.readyState>=WebSocket.CLOSING){clearTimeout(retry);retry=null;open();}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){stopPtt();return;}if(!socket||socket.readyState>=WebSocket.CLOSING){clearTimeout(retry);retry=null;open();}else if(socket.readyState===WebSocket.OPEN)send({op:'state'});});
+open();
 </script></body></html>''';

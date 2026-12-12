@@ -147,12 +147,9 @@ class WebServer {
         final external = remoteConfig.externalOrigin;
         if (external != null) _allowedHosts.add(Uri.parse(external).host);
       }
-      final listener = await HttpServer.bind(
-        remoteConfig.enabled
-            ? InternetAddress.anyIPv4
-            : InternetAddress.loopbackIPv4,
-        port,
-      );
+      final listener = remoteConfig.enabled
+          ? await _bindRemoteListener()
+          : await HttpServer.bind(InternetAddress.loopbackIPv4, port);
       if (generation != _generation) {
         await listener.close(force: true);
         return false;
@@ -165,12 +162,32 @@ class WebServer {
           // Ignore individual request errors while running.
         },
       );
-      _broker.logInfo('[WebServer] Started on port $port');
+      _broker.logInfo(
+        '[WebServer] Started on ${listener.address.address}:$port '
+        '(remote=${remoteConfig.enabled})',
+      );
       return true;
     } catch (ex) {
       _broker.logError('[WebServer] Failed to start on port $port: $ex');
       _running = false;
       return false;
+    }
+  }
+
+  Future<HttpServer> _bindRemoteListener() async {
+    try {
+      // A dual-stack IPv6 wildcard accepts both native IPv6 and IPv4-mapped
+      // connections, which is required for IPv6-only public hosts.
+      return await HttpServer.bind(
+        InternetAddress.anyIPv6,
+        port,
+        v6Only: false,
+      );
+    } on SocketException catch (error) {
+      _broker.logInfo(
+        '[WebServer] Dual-stack bind unavailable; retrying IPv4: $error',
+      );
+      return HttpServer.bind(InternetAddress.anyIPv4, port);
     }
   }
 
