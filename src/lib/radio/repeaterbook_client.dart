@@ -8,6 +8,7 @@ Ported from the C# `HTCommander.Core.RepeaterBookClient`.
 
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -143,6 +144,10 @@ class RepeaterBookResult {
 /// (each user generates their own `rbuapp_...` token for the approved app at
 /// <https://www.repeaterbook.com/user/api_apps.php>).
 class RepeaterBookClient {
+  static const Duration _requestTimeout = Duration(seconds: 30);
+  static const Duration _responseIdleTimeout = Duration(seconds: 30);
+  static const int _maxResponseBytes = 32 * 1024 * 1024;
+
   /// Identifies this application to RepeaterBook. Their policy requires a
   /// User-Agent carrying an app identifier and a contact address, and it must
   /// match the value registered for the approved application exactly — a
@@ -184,11 +189,35 @@ class RepeaterBookClient {
 
     http.Response resp;
     try {
-      resp = await _http.get(url, headers: {
-        'User-Agent': userAgent,
-        'X-RB-App-Token': token,
-      });
+      final request = http.Request('GET', url)
+        ..headers.addAll({
+          'User-Agent': userAgent,
+          'X-RB-App-Token': token,
+        });
+      final streamed = await _http.send(request).timeout(_requestTimeout);
+      if ((streamed.contentLength ?? 0) > _maxResponseBytes) {
+        throw RepeaterBookException('RepeaterBook response exceeds 32 MiB.');
+      }
+      final bytes = BytesBuilder(copy: false);
+      var received = 0;
+      await for (final chunk in streamed.stream.timeout(_responseIdleTimeout)) {
+        received += chunk.length;
+        if (received > _maxResponseBytes) {
+          throw RepeaterBookException('RepeaterBook response exceeds 32 MiB.');
+        }
+        bytes.add(chunk);
+      }
+      resp = http.Response.bytes(
+        bytes.takeBytes(),
+        streamed.statusCode,
+        request: request,
+        headers: streamed.headers,
+        isRedirect: streamed.isRedirect,
+        persistentConnection: streamed.persistentConnection,
+        reasonPhrase: streamed.reasonPhrase,
+      );
     } catch (e) {
+      if (e is RepeaterBookException) rethrow;
       throw RepeaterBookException('Network error contacting RepeaterBook: $e');
     }
 
