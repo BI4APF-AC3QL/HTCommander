@@ -50,12 +50,15 @@ class MqttClientFacade {
     String? username,
     String? password,
     String? clientId,
+    this.connectTimeout = const Duration(seconds: 15),
   })  : _username = (username != null && username.isNotEmpty) ? username : null,
         _password = (password != null && password.isNotEmpty) ? password : null,
         _clientId = (clientId != null && clientId.isNotEmpty)
             ? clientId
             : 'htcommander_${DateTime.now().millisecondsSinceEpoch}',
         _endpoint = _parseUrl(url);
+
+  final Duration connectTimeout;
 
   final _BrokerEndpoint _endpoint;
   final String? _username;
@@ -95,8 +98,12 @@ class MqttClientFacade {
     client.secure = _endpoint.secure;
     client.keepAlivePeriod = 30;
     client.autoReconnect = true;
-    client.onConnected = () => onConnected?.call();
-    client.onDisconnected = () => onDisconnected?.call();
+    client.onConnected = () {
+      if (identical(_client, client)) onConnected?.call();
+    };
+    client.onDisconnected = () {
+      if (identical(_client, client)) onDisconnected?.call();
+    };
 
     final connMessage = MqttConnectMessage()
         .withClientIdentifier(_clientId)
@@ -108,17 +115,24 @@ class MqttClientFacade {
     _client = client;
 
     try {
-      await client.connect(_username, _password);
+      await client.connect(_username, _password).timeout(connectTimeout);
+    } on TimeoutException {
+      client.disconnect();
+      if (identical(_client, client)) _client = null;
+      return MqttConnectResult(
+        ok: false,
+        error: 'Connection timed out after ${connectTimeout.inSeconds}s',
+      );
     } on Exception catch (e) {
       client.disconnect();
-      _client = null;
+      if (identical(_client, client)) _client = null;
       return MqttConnectResult(ok: false, error: e.toString());
     }
 
     if (client.connectionStatus?.state != MqttConnectionState.connected) {
       final status = client.connectionStatus;
       client.disconnect();
-      _client = null;
+      if (identical(_client, client)) _client = null;
       return MqttConnectResult(
         ok: false,
         error: 'Connection refused (${status?.returnCode})',

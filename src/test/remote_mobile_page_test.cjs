@@ -31,17 +31,18 @@ class AudioContext {
 }
 class WebSocket {
   static OPEN = 1;
+  static CLOSING = 2;
   static sockets = [];
   constructor() { this.readyState = 1; this.bufferedAmount = 0; this.sent = []; WebSocket.sockets.push(this); }
   send(data) { this.sent.push(data); }
-  close() { this.readyState = 3; }
+  close(code = 1000) { this.readyState = 3; this.onclose?.({ code }); }
 }
-const document = { hidden: false, getElementById: element, createElement: () => ({}),
+const document = { hidden: false, getElementById: element, createElement: () => ({}), activeElement: null,
   addEventListener: (name, f) => documentEvents[name] = f };
 const context = { document, WebSocket, ArrayBuffer, DataView, Float32Array, Date: FakeDate,
   window: { isSecureContext: true, AudioContext, addEventListener: (name, f) => windowEvents[name] = f },
   location: { protocol: 'https:', host: 'radio.example' },
-  navigator: { mediaDevices: { getUserMedia: () => new Promise(r => resolvePermission = r) } },
+  navigator: { onLine: true, mediaDevices: { getUserMedia: () => new Promise(r => resolvePermission = r) } },
   setInterval(handler) { heartbeat = handler; return 1; }, setTimeout() { return 2; }, clearTimeout() {}, fetch: async () => ({ redirected: false }),
 };
 vm.runInNewContext(script, context);
@@ -88,5 +89,15 @@ const commands = () => socket.sent.filter(v => typeof v === 'string' && v.starts
   heartbeat();
   assert.equal(socket.readyState, WebSocket.OPEN);
   assert.equal(commands().at(-1), 'state');
-  console.log('Mobile page tests passed: permission cancellation, ownership gating, PCM resampling and background stop.');
+  // A mobile browser can keep an apparently open socket after Wi-Fi/mobile
+  // network handoff. Online and BFCache restore explicitly replace it.
+  windowEvents.online();
+  assert.equal(WebSocket.sockets.length, 2);
+  assert.equal(socket.readyState, 3);
+  const afterNetworkChange = WebSocket.sockets[1];
+  afterNetworkChange.onopen();
+  windowEvents.pageshow({ persisted: true });
+  assert.equal(WebSocket.sockets.length, 3);
+  assert.equal(afterNetworkChange.readyState, 3);
+  console.log('Mobile page tests passed: permission cancellation, ownership gating, PCM resampling, background stop, network handoff and BFCache restore.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
