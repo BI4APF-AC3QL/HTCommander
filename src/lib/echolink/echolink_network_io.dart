@@ -98,24 +98,39 @@ class DartIoEchoLinkNetwork implements EchoLinkNetwork {
       List<String> servers, Uint8List request,
       {int? maxBytes}) async {
     Object? lastError;
+    final byteLimit = maxBytes ?? 2 * 1024 * 1024;
     for (final String server in servers) {
       Socket? socket;
+      Timer? totalTimeout;
+      var timedOut = false;
       try {
         socket = await Socket.connect(server, directoryServerPort,
             timeout: directoryTimeout);
+        totalTimeout = Timer(directoryTimeout, () {
+          timedOut = true;
+          socket?.destroy();
+        });
         socket.add(request);
         await socket.flush();
 
         final BytesBuilder buf = BytesBuilder();
         await for (final List<int> chunk
             in socket.timeout(directoryTimeout)) {
+          if (buf.length + chunk.length > byteLimit) {
+            throw StateError(
+                'EchoLink directory response exceeds $byteLimit bytes');
+          }
           buf.add(chunk);
           if (maxBytes != null && buf.length >= maxBytes) break;
+        }
+        if (timedOut) {
+          throw TimeoutException('EchoLink directory exchange timed out');
         }
         return buf.toBytes();
       } catch (e) {
         lastError = e;
       } finally {
+        totalTimeout?.cancel();
         socket?.destroy();
       }
     }

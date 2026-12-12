@@ -28,9 +28,13 @@ import 'dart:typed_data';
 import 'iax2_network.dart';
 
 class DartIoIax2Network implements Iax2Network {
+  static const Duration _dnsTimeout = Duration(seconds: 5);
+
   RawDatagramSocket? _sock;
   StreamSubscription<RawSocketEvent>? _sub;
+  int _generation = 0;
   final Map<String, InternetAddress> _resolved = <String, InternetAddress>{};
+  final Set<String> _resolving = <String>{};
 
   /// Optional sink for human-readable connection diagnostics (resolved IP
   /// addresses, DNS failures). Wired by the manager to the Debug tab.
@@ -44,8 +48,13 @@ class DartIoIax2Network implements Iax2Network {
 
   @override
   Future<void> open({int bindPort = 0}) async {
+    final generation = ++_generation;
     final RawDatagramSocket sock =
         await RawDatagramSocket.bind(InternetAddress.anyIPv4, bindPort);
+    if (generation != _generation) {
+      sock.close();
+      return;
+    }
     _sock = sock;
     _sub = sock.listen(_onEvent);
   }
@@ -81,28 +90,39 @@ class DartIoIax2Network implements Iax2Network {
   }
 
   Future<void> _resolveAndSend(String host, int port, Uint8List data) async {
+    // IAX2 retransmits while the first NEW frame is awaiting a reply. Coalesce
+    // those sends while DNS is pending instead of starting one lookup per retry.
+    if (!_resolving.add(host)) return;
+    final generation = _generation;
     try {
       final List<InternetAddress> addrs =
-          await InternetAddress.lookup(host, type: InternetAddressType.IPv4);
+          await InternetAddress.lookup(host, type: InternetAddressType.IPv4)
+              .timeout(_dnsTimeout);
       if (addrs.isEmpty) {
         onDiagnostic?.call('DNS lookup for $host returned no IPv4 address');
         return;
       }
+      if (generation != _generation || _sock == null) return;
       final InternetAddress addr = addrs.first;
       _resolved[host] = addr;
       onDiagnostic?.call('Resolved $host to ${addr.address}:$port');
       _sock?.send(data, addr, port);
     } catch (e) {
       onDiagnostic?.call('DNS lookup failed for $host: $e');
+    } finally {
+      if (generation == _generation) _resolving.remove(host);
     }
   }
 
   @override
   Future<void> close() async {
+    _generation++;
     await _sub?.cancel();
     _sub = null;
     _sock?.close();
     _sock = null;
+    _resolving.clear();
+    _resolved.clear();
     if (!_in.isClosed) await _in.close();
   }
 }

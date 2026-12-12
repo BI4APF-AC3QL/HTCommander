@@ -46,6 +46,7 @@ class _DirOp {
 }
 
 class EchoLinkProxyNetwork implements EchoLinkNetwork {
+  static const int _maxReceiveBufferBytes = 1024 * 1024;
   final String proxyHost;
   final int proxyPort;
   final String callsign;
@@ -180,6 +181,12 @@ class EchoLinkProxyNetwork implements EchoLinkNetwork {
   }
 
   void _onData(Uint8List chunk) {
+    if (_rx.length + chunk.length > _maxReceiveBufferBytes) {
+      _onSocketDown(
+        const FormatException('EchoLink proxy receive buffer exceeded 1 MiB'),
+      );
+      return;
+    }
     _rx.addAll(chunk);
 
     if (_state == _ProxyState.waitingForDigest) {
@@ -308,7 +315,8 @@ class EchoLinkProxyNetwork implements EchoLinkNetwork {
 
   Future<String> _resolveIpv4(String host) async {
     final List<InternetAddress> addrs =
-        await InternetAddress.lookup(host, type: InternetAddressType.IPv4);
+        await InternetAddress.lookup(host, type: InternetAddressType.IPv4)
+            .timeout(directoryTimeout);
     if (addrs.isEmpty) {
       throw StateError('Could not resolve directory server $host');
     }
