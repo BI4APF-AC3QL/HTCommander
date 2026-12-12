@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 
 import 'data_broker_client.dart';
+import 'locale_controller.dart';
 
 /// Dart wrapper for native Bluetooth Classic (RFCOMM) on macOS
 /// Uses IOBluetooth framework for Serial Port Profile connections
@@ -72,6 +73,13 @@ class BluetoothClassicMacOS {
     _broker.logError('[BT-ClassicBridge] $msg');
   }
 
+  bool get _usesChineseDiagnostics {
+    final language = LocaleController.instance.languageTag;
+    return language == 'zh' ||
+        (language == LocaleController.systemTag &&
+            Platform.localeName.toLowerCase().startsWith('zh'));
+  }
+
   Uint8List? _coerceBytes(dynamic data) {
     if (data is Uint8List) return data;
     if (data is List) {
@@ -112,6 +120,15 @@ class BluetoothClassicMacOS {
               // Clean up data controller
               _dataControllers[address]?.close();
               _dataControllers.remove(address);
+              break;
+            case 'overflow':
+              _logError(
+                _usesChineseDiagnostics
+                    ? '蓝牙控制数据积压超过 1 MiB（$address），已断开连接以避免协议数据错乱；请重新连接电台。'
+                    : 'Control receive backlog exceeded 1 MiB for $address; '
+                          'the link was closed to avoid corrupting protocol data. '
+                          'Reconnect to the radio.',
+              );
               break;
             case 'data':
               final bytes = _coerceBytes(event['data']);
@@ -163,6 +180,14 @@ class BluetoothClassicMacOS {
               );
               _audioDataControllers[address]?.close();
               _audioDataControllers.remove(address);
+              break;
+            case 'overflow':
+              _logError(
+                _usesChineseDiagnostics
+                    ? '蓝牙音频数据积压超过 1 MiB（$address），音频连接已断开；请重新连接。'
+                    : 'Audio receive backlog exceeded 1 MiB for $address; '
+                          'the audio link was closed. Reconnect to the radio.',
+              );
               break;
             case 'data':
               final bytes = _coerceBytes(event['data']);

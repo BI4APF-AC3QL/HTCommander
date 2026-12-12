@@ -2467,6 +2467,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mapCacheTitle => '缓存地图区域';
 
   @override
+  String get mapCacheTooManyTiles => '所选区域过大，请缩小范围（单次最多缓存 1,000 个地图瓦片）。';
+
+  @override
   String mapCachePrompt(int count, int minZoom, int maxZoom) {
     return '下载缩放级别 $minZoom–$maxZoom 的 $count 个瓦片？\n\n这将缓存所选区域以供离线使用。';
   }

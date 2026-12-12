@@ -817,6 +817,7 @@
   "mapFilterLast12": "最近 12 小时",
   "mapFilterLast24": "最近 24 小时",
   "mapCacheTitle": "缓存地图区域",
+  "mapCacheTooManyTiles": "所选区域过大，请缩小范围（单次最多缓存 1,000 个地图瓦片）。",
   "mapCachePrompt": "下载缩放级别 {minZoom}–{maxZoom} 的 {count} 个瓦片？\n\n这将缓存所选区域以供离线使用。",
   "mapDownloadingTitle": "正在下载瓦片",
   "mapTilesProgress": "{done} / {total} 个瓦片",

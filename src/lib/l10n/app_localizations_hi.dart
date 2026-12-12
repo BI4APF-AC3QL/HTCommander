@@ -2529,6 +2529,10 @@ class AppLocalizationsHi extends AppLocalizations {
   String get mapCacheTitle => 'मानचित्र क्षेत्र कैश करें';
 
   @override
+  String get mapCacheTooManyTiles =>
+      'क्षेत्र बहुत बड़ा है। छोटा क्षेत्र चुनें (प्रति डाउनलोड अधिकतम 1,000 टाइलें)।';
+
+  @override
   String mapCachePrompt(int count, int minZoom, int maxZoom) {
     return 'ज़ूम स्तर $minZoom–$maxZoom के लिए $count टाइलें डाउनलोड करें?\n\nयह चयनित क्षेत्र को ऑफ़लाइन उपयोग के लिए कैश कर देगा।';
   }

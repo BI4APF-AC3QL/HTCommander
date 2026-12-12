@@ -16,10 +16,11 @@ import 'package:http/io_client.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../services/data_broker.dart';
+import '../services/locale_controller.dart';
 import 'map_source.dart';
 import '../services/tls_ca_bundle.dart';
 
-/// Native (desktop/mobile) tile provider that caches OpenStreetMap tiles to
+/// Native (desktop/mobile) tile provider that caches selected map tiles to
 /// disk so the map keeps working without an internet connection.
 ///
 ///   * Online: tiles are served from the on-disk cache when present, otherwise
@@ -30,13 +31,16 @@ import '../services/tls_ca_bundle.dart';
 TileProvider createMapTileProvider({required bool offline}) =>
     CachedMapTileProvider(offline: offline);
 
-/// User-Agent sent on every OpenStreetMap tile request.
+/// User-Agent sent on every map tile request.
 ///
 /// The OSM Tile Usage Policy requires a stable, identifiable User-Agent that
 /// names the application and provides a contact URL; relying on a library
 /// default (e.g. "flutter_map (...)") is explicitly not permitted.
-const String kOsmTileUserAgent =
+const String kMapTileUserAgent =
     'HTCommander/1.0 (+https://github.com/Ylianst/HTCommander)';
+
+const Duration _tileRequestTimeout = Duration(seconds: 8);
+const int _tileRequestAttempts = 2;
 
 /// See [createMapTileProvider].
 class CachedMapTileProvider extends TileProvider {
@@ -95,9 +99,9 @@ class CachedMapTileProvider extends TileProvider {
     return _CachedTileImage(
       url: getTileUrl(coordinates, options),
       coordinates: coordinates,
-      // Force our own identifiable User-Agent (OSM policy §3.1/§3.4), replacing
+      // Force our own identifiable User-Agent (required by OSM policy), replacing
       // any library-default header flutter_map may have injected.
-      headers: {...headers, 'User-Agent': kOsmTileUserAgent},
+      headers: {...headers, 'User-Agent': kMapTileUserAgent},
       offline: offline,
       provider: this,
     );
@@ -138,24 +142,24 @@ class CachedMapTileProvider extends TileProvider {
   }
 
   Future<Uint8List?> _fetchTile(String url, Map<String, String> headers) async {
-    final client = _client ??= http.Client();
+    final client = _client ??= _createPrimaryClient();
     try {
       final bytes = await _download(client, url, headers);
       if (bytes.isEmpty) {
-        _logger.onNetworkError('empty tile response');
+        _logger.onNetworkError(source, 'empty tile response');
         return null;
       }
-      _logger.onSuccess();
+      _logger.onSuccess(source);
       return bytes;
     } on _TileHttpException catch (e) {
       // A definite HTTP-level rejection (e.g. 403/429): a different CA would
       // not help, so don't attempt the TLS fallback.
-      _logger.onHttpError(e.statusCode);
+      _logger.onHttpError(source, e.statusCode);
       return null;
     } on HandshakeException catch (e) {
       return _fetchViaFallback(url, headers, e);
     } catch (e) {
-      _logger.onNetworkError(e.runtimeType);
+      _logger.onNetworkError(source, e.runtimeType);
       return null;
     }
   }
@@ -170,23 +174,26 @@ class CachedMapTileProvider extends TileProvider {
   ) async {
     final context = await bundledCaRootsContext();
     if (context == null) {
-      _logger.onTlsFailure(cause, bundledRootsAvailable: false);
+      _logger.onTlsFailure(source, cause, bundledRootsAvailable: false);
       return null;
     }
     try {
-      final client = _fallbackClient ??= IOClient(HttpClient(context: context));
+      final fallback = HttpClient(context: context)
+        ..connectionTimeout = const Duration(seconds: 5)
+        ..idleTimeout = const Duration(seconds: 20);
+      final client = _fallbackClient ??= IOClient(fallback);
       final bytes = await _download(client, url, headers);
       if (bytes.isEmpty) {
-        _logger.onNetworkError('empty tile response');
+        _logger.onNetworkError(source, 'empty tile response');
         return null;
       }
-      _logger.onFallbackSuccess();
+      _logger.onFallbackSuccess(source);
       return bytes;
     } on _TileHttpException catch (e) {
-      _logger.onHttpError(e.statusCode);
+      _logger.onHttpError(source, e.statusCode);
       return null;
     } catch (e) {
-      _logger.onTlsFailure(e, bundledRootsAvailable: true);
+      _logger.onTlsFailure(source, e, bundledRootsAvailable: true);
       return null;
     }
   }
@@ -196,13 +203,60 @@ class CachedMapTileProvider extends TileProvider {
     String url,
     Map<String, String> headers,
   ) async {
-    final response = await client
-        .get(Uri.parse(url), headers: headers)
-        .timeout(const Duration(seconds: 10));
-    if (response.statusCode != 200) {
-      throw _TileHttpException(response.statusCode);
+    for (var attempt = 0; attempt < _tileRequestAttempts; attempt++) {
+      final abort = Completer<void>();
+      void abortRequest() {
+        if (!abort.isCompleted) abort.complete();
+      }
+
+      try {
+        final request = http.AbortableRequest(
+          'GET',
+          Uri.parse(url),
+          abortTrigger: abort.future,
+        )..headers.addAll(headers);
+        final response = await client
+            .send(request)
+            .timeout(
+              _tileRequestTimeout,
+              onTimeout: () {
+                abortRequest();
+                throw TimeoutException('Tile request timed out');
+              },
+            );
+        if (response.statusCode != 200) {
+          await response.stream.listen((_) {}).cancel();
+          throw _TileHttpException(response.statusCode);
+        }
+        return await response.stream.toBytes().timeout(
+          _tileRequestTimeout,
+          onTimeout: () {
+            abortRequest();
+            throw TimeoutException('Tile response timed out');
+          },
+        );
+      } on _TileHttpException catch (e) {
+        final transient =
+            e.statusCode == 408 || e.statusCode == 429 || e.statusCode >= 500;
+        if (!transient || attempt + 1 >= _tileRequestAttempts) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+      } on HandshakeException {
+        abortRequest();
+        rethrow;
+      } catch (_) {
+        abortRequest();
+        if (attempt + 1 >= _tileRequestAttempts) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+      }
     }
-    return response.bodyBytes;
+    throw StateError('Tile request retry loop ended unexpectedly');
+  }
+
+  static http.Client _createPrimaryClient() {
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 5)
+      ..idleTimeout = const Duration(seconds: 20);
+    return IOClient(client);
   }
 
   @override
@@ -393,63 +447,103 @@ class _TileLoadLogger {
   // Signature of the last failure, so a persistent error is logged only once.
   String? _lastErrorSignature;
 
+  // Reset the deduplication state when the user switches map providers.
+  String? _sourceId;
+
   // True once tiles are being served via the bundled-CA fallback client.
   bool _fallbackActive = false;
 
   /// A tile downloaded successfully over the primary (OS trust store) client.
-  void onSuccess() {
+  bool get _isChinese {
+    final language = LocaleController.instance.languageTag;
+    return language == 'zh' ||
+        (language == LocaleController.systemTag &&
+            Platform.localeName.toLowerCase().startsWith('zh'));
+  }
+
+  void _selectSource(MapSource source) {
+    if (_sourceId == source.cacheNamespace) return;
+    _sourceId = source.cacheNamespace;
+    _healthy = null;
+    _fallbackActive = false;
+    _lastErrorSignature = null;
+  }
+
+  void onSuccess(MapSource source) {
+    _selectSource(source);
     if (_healthy == true && !_fallbackActive) return;
     final recovering = _healthy == false;
     _healthy = true;
     _fallbackActive = false;
     _lastErrorSignature = null;
     _log(
-      recovering
-          ? 'Map: OpenStreetMap tiles are loading again.'
-          : 'Map: OpenStreetMap tiles are loading normally.',
+      _isChinese
+          ? (recovering
+                ? '地图：${source.name} 已恢复加载。'
+                : '地图：${source.name} 加载正常。')
+          : (recovering
+                ? 'Map: ${source.name} tiles are loading again.'
+                : 'Map: ${source.name} tiles are loading normally.'),
       isError: false,
     );
   }
 
   /// A tile downloaded successfully, but only via the bundled CA roots because
   /// the OS trust store rejected the certificate chain.
-  void onFallbackSuccess() {
+  void onFallbackSuccess(MapSource source) {
+    _selectSource(source);
     _healthy = true;
     _lastErrorSignature = null;
     if (_fallbackActive) return;
     _fallbackActive = true;
     _log(
-      'Map: the operating system could not verify the OpenStreetMap '
-      'certificate; tiles are now loading using the app\'s bundled CA roots.',
+      _isChinese
+          ? '地图：系统证书验证未通过，${source.name} 已改用应用内证书继续加载。'
+          : 'Map: the OS could not verify the ${source.name} certificate; '
+                'tiles are loading with the bundled CA roots.',
       isError: false,
     );
   }
 
-  void onHttpError(int statusCode) {
+  void onHttpError(MapSource source, int statusCode) {
+    _selectSource(source);
     _fail(
-      'http:$statusCode',
-      'Map: OpenStreetMap returned HTTP $statusCode for a tile request; '
-          'tiles cannot be shown.',
+      '${source.id}:http:$statusCode',
+      _isChinese
+          ? '地图：${source.name} 返回 HTTP $statusCode，瓦片暂时无法显示。'
+          : 'Map: ${source.name} returned HTTP $statusCode for a tile; '
+                'it cannot be shown.',
     );
   }
 
-  void onNetworkError(Object error) {
+  void onNetworkError(MapSource source, Object error) {
+    _selectSource(source);
     _fail(
-      'net:$error',
-      'Map: unable to download OpenStreetMap tiles ($error). Check the '
-          'internet connection or firewall.',
+      '${source.id}:net:$error',
+      _isChinese
+          ? '地图：无法下载${source.name}瓦片（$error），请检查网络或防火墙。'
+          : 'Map: unable to download ${source.name} tiles ($error). Check '
+                'the internet connection or firewall.',
     );
   }
 
-  void onTlsFailure(Object cause, {required bool bundledRootsAvailable}) {
+  void onTlsFailure(
+    MapSource source,
+    Object cause, {
+    required bool bundledRootsAvailable,
+  }) {
+    _selectSource(source);
     _fail(
-      'tls:$bundledRootsAvailable',
-      bundledRootsAvailable
-          ? 'Map: TLS verification of the OpenStreetMap certificate failed '
-                'even with the bundled CA roots ($cause); tiles cannot be shown.'
-          : 'Map: TLS verification of the OpenStreetMap certificate failed and '
-                'no bundled CA roots are available ($cause); tiles cannot be '
-                'shown.',
+      '${source.id}:tls:$bundledRootsAvailable',
+      _isChinese
+          ? (bundledRootsAvailable
+                ? '地图：${source.name} 的 TLS 证书验证失败（$cause），瓦片无法显示。'
+                : '地图：${source.name} 的 TLS 证书验证失败，且应用内证书不可用（$cause）。')
+          : (bundledRootsAvailable
+                ? 'Map: TLS verification of ${source.name} failed even with '
+                      'the bundled CA roots ($cause); tiles cannot be shown.'
+                : 'Map: TLS verification of ${source.name} failed and no '
+                      'bundled CA roots are available ($cause).'),
     );
   }
 

@@ -2517,6 +2517,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mapCacheTitle => 'Cache Map Area';
 
   @override
+  String get mapCacheTooManyTiles =>
+      'The area is too large. Select a smaller area (maximum 1,000 tiles per download).';
+
+  @override
   String mapCachePrompt(int count, int minZoom, int maxZoom) {
     return 'Download $count tiles for zoom levels $minZoom–$maxZoom?\n\nThis will cache the selected area for offline use.';
   }

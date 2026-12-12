@@ -33,6 +33,45 @@ Future<void> _waitFor(
 }
 
 void main() {
+  test('times out a TCP connection that receives no CMS prompt', () async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final peers = <Socket>[];
+    final serverSub = server.listen(peers.add);
+    final states = <String>[];
+    final broker = DataBrokerClient();
+    broker.subscribe(
+      deviceId: 1,
+      name: 'WinlinkConnectionState',
+      callback: (_, _, data) => states.add(data! as String),
+    );
+    final client = WinlinkClient(
+      tcpSessionStartTimeout: const Duration(milliseconds: 50),
+    );
+
+    try {
+      expect(
+        await client.connectTcp(
+          InternetAddress.loopbackIPv4.address,
+          server.port,
+          useTls: false,
+        ),
+        isTrue,
+      );
+      await _waitFor(
+        () => states.contains('DISCONNECTED'),
+        () => 'Silent CMS connection stayed open: $states',
+      );
+    } finally {
+      client.dispose();
+      broker.dispose();
+      await serverSub.cancel();
+      for (final peer in peers) {
+        peer.destroy();
+      }
+      await server.close();
+    }
+  });
+
   test('waits for more proposals or FQ after receiving mail', () async {
     final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     final acceptedSocket = Completer<Socket>();

@@ -817,6 +817,7 @@
   "mapFilterLast12": "Últimas 12 horas",
   "mapFilterLast24": "Últimas 24 horas",
   "mapCacheTitle": "Almacenar el área del mapa en caché",
+  "mapCacheTooManyTiles": "El área es demasiado grande. Selecciona un área más pequeña (máximo 1.000 teselas por descarga).",
   "mapCachePrompt": "¿Descargar {count} teselas para los niveles de zoom {minZoom}–{maxZoom}?\n\nEsto almacenará el área seleccionada en caché para su uso sin conexión.",
   "mapDownloadingTitle": "Descargando teselas",
   "mapTilesProgress": "{done} / {total} teselas",

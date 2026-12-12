@@ -17,6 +17,8 @@ function element(id) {
   return elements.get(id);
 }
 const documentEvents = {}, windowEvents = {};
+let fakeNow = 1_000_000, heartbeat;
+class FakeDate extends Date { static now() { return fakeNow; } }
 let resolvePermission, stopped = 0, processor;
 const stream = { getTracks: () => [{ stop() { stopped++; } }] };
 const audioNode = () => ({ connect() {}, disconnect() {}, gain: { value: 1 } });
@@ -36,11 +38,11 @@ class WebSocket {
 }
 const document = { hidden: false, getElementById: element, createElement: () => ({}),
   addEventListener: (name, f) => documentEvents[name] = f };
-const context = { document, WebSocket, ArrayBuffer, DataView, Float32Array,
+const context = { document, WebSocket, ArrayBuffer, DataView, Float32Array, Date: FakeDate,
   window: { isSecureContext: true, AudioContext, addEventListener: (name, f) => windowEvents[name] = f },
   location: { protocol: 'https:', host: 'radio.example' },
   navigator: { mediaDevices: { getUserMedia: () => new Promise(r => resolvePermission = r) } },
-  setInterval() {}, setTimeout() {}, clearTimeout() {}, fetch: async () => ({ redirected: false }),
+  setInterval(handler) { heartbeat = handler; return 1; }, setTimeout() { return 2; }, clearTimeout() {}, fetch: async () => ({ redirected: false }),
 };
 vm.runInNewContext(script, context);
 const socket = WebSocket.sockets[0];
@@ -78,5 +80,13 @@ const commands = () => socket.sent.filter(v => typeof v === 'string' && v.starts
   assert.equal(commands().at(-1), 'pttStop');
   assert.equal(stopped, 2);
   assert.equal(element('ptt').textContent, '按住讲话');
+  // Returning from a long background pause refreshes liveness before the next
+  // heartbeat, so it cannot close a healthy socket using a stale timestamp.
+  document.hidden = true; documentEvents.visibilitychange();
+  fakeNow += 60_000;
+  document.hidden = false; documentEvents.visibilitychange();
+  heartbeat();
+  assert.equal(socket.readyState, WebSocket.OPEN);
+  assert.equal(commands().at(-1), 'state');
   console.log('Mobile page tests passed: permission cancellation, ownership gating, PCM resampling and background stop.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
