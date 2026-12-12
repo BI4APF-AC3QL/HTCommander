@@ -4,15 +4,20 @@ Licensed under the Apache License, Version 2.0 (the "License");
 http://www.apache.org/licenses/LICENSE-2.0
 */
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 import 'package:latlong2/latlong.dart';
 
 import 'map_tile_provider_io.dart';
 import 'map_source.dart';
+
+/// Hard ceiling for an explicit offline-area download.
+const int kMaxMapCacheTiles = 1000;
 
 /// Calculates the number of tiles needed to cover a bounding box at the given
 /// zoom levels (from [minZoom] to [maxZoom] inclusive).
@@ -44,12 +49,19 @@ Future<int> downloadTilesInBounds({
   required void Function(int downloaded, int total) onProgress,
   required ValueNotifier<bool> cancel,
 }) async {
+  final total = countTilesInBounds(sw, ne, minZoom, maxZoom);
+  if (total > kMaxMapCacheTiles) {
+    onProgress(0, total);
+    return 0;
+  }
   final source = MapSource.current;
   final dir = await CachedMapTileProvider.cacheDir(source);
-  final client = http.Client();
+  final socketClient = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 5)
+    ..idleTimeout = const Duration(seconds: 20);
+  final client = IOClient(socketClient);
   var downloaded = 0;
   var processed = 0;
-  var total = countTilesInBounds(sw, ne, minZoom, maxZoom);
 
   try {
     for (var z = minZoom; z <= maxZoom; z++) {
@@ -74,23 +86,21 @@ Future<int> downloadTilesInBounds({
           }
 
           final url = source.tileUrl(z, x, y);
-          try {
-            final response = await client
-                .get(Uri.parse(url), headers: {'User-Agent': kOsmTileUserAgent})
-                .timeout(const Duration(seconds: 10));
-            if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
-              await file.writeAsBytes(response.bodyBytes);
+          final bytes = await _downloadTile(client, url, cancel);
+          if (bytes != null && bytes.isNotEmpty) {
+            try {
+              await file.writeAsBytes(bytes);
               downloaded++;
+            } catch (_) {
+              // A cache write failure does not stop the remaining downloads.
             }
-          } catch (_) {
-            // Skip failed tiles; user can retry later.
           }
 
           processed++;
           onProgress(processed, total);
 
           // Small delay to be nice to the tile server.
-          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await Future<void>.delayed(const Duration(milliseconds: 500));
         }
       }
     }
@@ -98,6 +108,67 @@ Future<int> downloadTilesInBounds({
     client.close();
   }
   return downloaded;
+}
+
+Future<Uint8List?> _downloadTile(
+  http.Client client,
+  String url,
+  ValueNotifier<bool> cancel,
+) async {
+  const attempts = 2;
+  const timeout = Duration(seconds: 8);
+  for (var attempt = 0; attempt < attempts; attempt++) {
+    if (cancel.value) return null;
+    final abort = Completer<void>();
+    void abortRequest() {
+      if (!abort.isCompleted) abort.complete();
+    }
+
+    void onCancel() {
+      if (cancel.value) abortRequest();
+    }
+
+    cancel.addListener(onCancel);
+    try {
+      final request = http.AbortableRequest(
+        'GET',
+        Uri.parse(url),
+        abortTrigger: abort.future,
+      )..headers['User-Agent'] = kMapTileUserAgent;
+      final response = await client
+          .send(request)
+          .timeout(
+            timeout,
+            onTimeout: () {
+              abortRequest();
+              throw TimeoutException('Map tile request timed out');
+            },
+          );
+      if (response.statusCode != 200) {
+        await response.stream.listen((_) {}).cancel();
+        final retryable =
+            response.statusCode == 408 ||
+            response.statusCode == 429 ||
+            response.statusCode >= 500;
+        if (!retryable || attempt + 1 >= attempts) return null;
+      } else {
+        final bytes = await response.stream.toBytes().timeout(
+          timeout,
+          onTimeout: () {
+            abortRequest();
+            throw TimeoutException('Map tile response timed out');
+          },
+        );
+        return bytes.isEmpty ? null : bytes;
+      }
+    } catch (_) {
+      if (cancel.value || attempt + 1 >= attempts) return null;
+    } finally {
+      cancel.removeListener(onCancel);
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+  }
+  return null;
 }
 
 /// Converts a lat/lng to tile coordinates at the given zoom level.

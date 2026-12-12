@@ -3104,6 +3104,7 @@ class _MapTabState extends State<MapTab>
     final currentZoom = _mapController.camera.zoom.floor();
     final maxZoom = (currentZoom + 2).clamp(0, 18);
     final tileCount = countTilesInBounds(sw, ne, currentZoom, maxZoom);
+    final tooManyTiles = tileCount > kMaxMapCacheTiles;
 
     setState(() => _isSelectingCacheArea = false);
 
@@ -3112,9 +3113,11 @@ class _MapTabState extends State<MapTab>
       builder: (ctx) => AlertDialog(
         title: Text(AppLocalizations.of(ctx).mapCacheTitle),
         content: Text(
-          AppLocalizations.of(
-            ctx,
-          ).mapCachePrompt(tileCount, currentZoom, maxZoom),
+          tooManyTiles
+              ? AppLocalizations.of(ctx).mapCacheTooManyTiles
+              : AppLocalizations.of(
+                  ctx,
+                ).mapCachePrompt(tileCount, currentZoom, maxZoom),
         ),
         actions: [
           TextButton(
@@ -3122,7 +3125,7 @@ class _MapTabState extends State<MapTab>
             child: Text(AppLocalizations.of(ctx).commonCancel),
           ),
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
+            onPressed: tooManyTiles ? null : () => Navigator.of(ctx).pop(true),
             child: Text(AppLocalizations.of(ctx).settingsDownload),
           ),
         ],

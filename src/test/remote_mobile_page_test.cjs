@@ -17,6 +17,8 @@ function element(id) {
   return elements.get(id);
 }
 const documentEvents = {}, windowEvents = {};
+let fakeNow = 1_000_000, heartbeat;
+class FakeDate extends Date { static now() { return fakeNow; } }
 let resolvePermission, stopped = 0, processor;
 const stream = { getTracks: () => [{ stop() { stopped++; } }] };
 const audioNode = () => ({ connect() {}, disconnect() {}, gain: { value: 1 } });
@@ -29,18 +31,19 @@ class AudioContext {
 }
 class WebSocket {
   static OPEN = 1;
+  static CLOSING = 2;
   static sockets = [];
   constructor() { this.readyState = 1; this.bufferedAmount = 0; this.sent = []; WebSocket.sockets.push(this); }
   send(data) { this.sent.push(data); }
-  close() { this.readyState = 3; }
+  close(code = 1000) { this.readyState = 3; this.onclose?.({ code }); }
 }
-const document = { hidden: false, getElementById: element, createElement: () => ({}),
+const document = { hidden: false, getElementById: element, createElement: () => ({}), activeElement: null,
   addEventListener: (name, f) => documentEvents[name] = f };
-const context = { document, WebSocket, ArrayBuffer, DataView, Float32Array,
+const context = { document, WebSocket, ArrayBuffer, DataView, Float32Array, Date: FakeDate,
   window: { isSecureContext: true, AudioContext, addEventListener: (name, f) => windowEvents[name] = f },
   location: { protocol: 'https:', host: 'radio.example' },
-  navigator: { mediaDevices: { getUserMedia: () => new Promise(r => resolvePermission = r) } },
-  setInterval() {}, setTimeout() {}, clearTimeout() {}, fetch: async () => ({ redirected: false }),
+  navigator: { onLine: true, mediaDevices: { getUserMedia: () => new Promise(r => resolvePermission = r) } },
+  setInterval(handler) { heartbeat = handler; return 1; }, setTimeout() { return 2; }, clearTimeout() {}, fetch: async () => ({ redirected: false }),
 };
 vm.runInNewContext(script, context);
 const socket = WebSocket.sockets[0];
@@ -78,5 +81,23 @@ const commands = () => socket.sent.filter(v => typeof v === 'string' && v.starts
   assert.equal(commands().at(-1), 'pttStop');
   assert.equal(stopped, 2);
   assert.equal(element('ptt').textContent, '按住讲话');
-  console.log('Mobile page tests passed: permission cancellation, ownership gating, PCM resampling and background stop.');
+  // Returning from a long background pause refreshes liveness before the next
+  // heartbeat, so it cannot close a healthy socket using a stale timestamp.
+  document.hidden = true; documentEvents.visibilitychange();
+  fakeNow += 60_000;
+  document.hidden = false; documentEvents.visibilitychange();
+  heartbeat();
+  assert.equal(socket.readyState, WebSocket.OPEN);
+  assert.equal(commands().at(-1), 'state');
+  // A mobile browser can keep an apparently open socket after Wi-Fi/mobile
+  // network handoff. Online and BFCache restore explicitly replace it.
+  windowEvents.online();
+  assert.equal(WebSocket.sockets.length, 2);
+  assert.equal(socket.readyState, 3);
+  const afterNetworkChange = WebSocket.sockets[1];
+  afterNetworkChange.onopen();
+  windowEvents.pageshow({ persisted: true });
+  assert.equal(WebSocket.sockets.length, 3);
+  assert.equal(afterNetworkChange.readyState, 3);
+  console.log('Mobile page tests passed: permission cancellation, ownership gating, PCM resampling, background stop, network handoff and BFCache restore.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

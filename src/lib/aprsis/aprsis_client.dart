@@ -17,12 +17,7 @@ import '../radio/ax25_packet.dart';
 const int aprsIsDeviceId = 201;
 
 /// High-level connection state of the APRS-IS client.
-enum AprsIsConnectionState {
-  disconnected,
-  connecting,
-  loggingIn,
-  connected,
-}
+enum AprsIsConnectionState { disconnected, connecting, loggingIn, connected }
 
 /// Abstraction over the raw TCP transport so [AprsIsClient] can be unit tested
 /// against a fake network. The real implementation lives in
@@ -56,7 +51,10 @@ class AprsIsClient {
     required this.softwareVersion,
     required this.filter,
     required this.network,
-  });
+    this.loginTimeout = const Duration(seconds: 20),
+    this.maxLineLength = 8192,
+  }) : assert(loginTimeout > Duration.zero),
+       assert(maxLineLength > 0);
 
   /// Login callsign with SSID (e.g. "K7VZT-5"), upper-case.
   final String callsign;
@@ -72,6 +70,15 @@ class AprsIsClient {
   final String filter;
 
   final AprsIsNetwork network;
+
+  /// Maximum time to wait for the server's `# logresp` after TCP connect.
+  /// A server that accepts TCP but never completes APRS-IS login must not leave
+  /// the manager reporting a permanently half-open session.
+  final Duration loginTimeout;
+
+  /// Defensive bound for one server line. Valid APRS-IS TNC2 lines are much
+  /// shorter; an oversized unterminated line is treated as a broken session.
+  final int maxLineLength;
 
   /// Called for every received APRS packet line (comments are filtered out).
   void Function(String tnc2Line)? onPacketLine;
@@ -89,12 +96,13 @@ class AprsIsClient {
   bool _verified = false;
   bool get isVerified => _verified;
 
-  /// True when a valid (non "-1") passcode was configured, i.e. sending is
-  /// permitted once verified by the server.
-  bool get canTransmit => passcode.trim() != '-1' && passcode.trim().isNotEmpty;
+  /// True only after APRS-IS has explicitly verified the configured passcode.
+  bool get canTransmit =>
+      _verified && passcode.trim() != '-1' && passcode.trim().isNotEmpty;
 
   StreamSubscription<String>? _sub;
   final StringBuffer _lineBuffer = StringBuffer();
+  Timer? _loginTimer;
 
   /// Builds the APRS-IS login line (without CR/LF), e.g.
   /// `user K7VZT-5 pass 12345 vers HTCommander 0.1.21 filter r/47/-122/50`.
@@ -110,15 +118,43 @@ class AprsIsClient {
 
   /// Connects, sends the login line, and begins processing inbound lines.
   Future<void> open(String host, int port) async {
+    _verified = false;
+    _loginTimer?.cancel();
     _state = AprsIsConnectionState.connecting;
     await network.connect(host, port);
     _state = AprsIsConnectionState.loggingIn;
-    _sub = network.incoming.listen(_onData, onError: (Object e) {
-      onDiagnostic?.call('[APRS-IS] Stream error: $e');
-    });
+    _sub = network.incoming.listen(
+      _onData,
+      onError: (Object e) {
+        _loginTimer?.cancel();
+        _loginTimer = null;
+        _verified = false;
+        _state = AprsIsConnectionState.disconnected;
+        onDiagnostic?.call('[APRS-IS] Stream error: $e');
+      },
+      onDone: () {
+        _loginTimer?.cancel();
+        _loginTimer = null;
+        _verified = false;
+        _state = AprsIsConnectionState.disconnected;
+      },
+      cancelOnError: true,
+    );
     network.sendLine(buildLoginLine());
-    onDiagnostic?.call('[APRS-IS] Connected to $host:$port, logging in as '
-        '$callsign');
+    _loginTimer = Timer(loginTimeout, () {
+      if (_state != AprsIsConnectionState.loggingIn) return;
+      onDiagnostic?.call(
+        '[APRS-IS] Server did not acknowledge login within '
+        '${loginTimeout.inSeconds}s; reconnecting.',
+      );
+      _state = AprsIsConnectionState.disconnected;
+      _lineBuffer.clear();
+      unawaited(_closeNetworkAfterProtocolFailure());
+    });
+    onDiagnostic?.call(
+      '[APRS-IS] Connected to $host:$port, logging in as '
+      '$callsign',
+    );
   }
 
   /// Sends a raw TNC2 packet line to APRS-IS. No-op on a receive-only login.
@@ -137,30 +173,43 @@ class AprsIsClient {
   }
 
   Future<void> close() async {
+    _loginTimer?.cancel();
+    _loginTimer = null;
     await _sub?.cancel();
     _sub = null;
     _lineBuffer.clear();
+    _verified = false;
     _state = AprsIsConnectionState.disconnected;
     await network.close();
   }
 
   void _onData(String chunk) {
-    _lineBuffer.write(chunk);
-    final text = _lineBuffer.toString();
+    if (_state == AprsIsConnectionState.disconnected) return;
     var start = 0;
-    for (var i = 0; i < text.length; i++) {
-      final c = text.codeUnitAt(i);
+    for (var i = 0; i < chunk.length; i++) {
+      final c = chunk.codeUnitAt(i);
       if (c == 0x0A) {
-        var line = text.substring(start, i);
+        if (_lineBuffer.length + i - start > maxLineLength) {
+          _failOversizedLine();
+          return;
+        }
+        _lineBuffer.write(chunk.substring(start, i));
+        var line = _lineBuffer.toString();
+        _lineBuffer.clear();
         if (line.isNotEmpty && line.codeUnitAt(line.length - 1) == 0x0D) {
           line = line.substring(0, line.length - 1);
         }
         _handleLine(line);
+        if (_state == AprsIsConnectionState.disconnected) return;
         start = i + 1;
       }
     }
-    _lineBuffer.clear();
-    if (start < text.length) _lineBuffer.write(text.substring(start));
+    final remainingLength = chunk.length - start;
+    if (_lineBuffer.length + remainingLength > maxLineLength) {
+      _failOversizedLine();
+      return;
+    }
+    if (remainingLength > 0) _lineBuffer.write(chunk.substring(start));
   }
 
   void _handleLine(String line) {
@@ -178,10 +227,35 @@ class AprsIsClient {
     //   # logresp K7VZT-5 verified, server T2XYZ
     final lower = line.toLowerCase();
     if (lower.contains('logresp')) {
+      _loginTimer?.cancel();
+      _loginTimer = null;
       _verified = lower.contains(' verified');
       _state = AprsIsConnectionState.connected;
-      onDiagnostic?.call('[APRS-IS] Login response: ${line.substring(1).trim()}');
+      onDiagnostic?.call(
+        '[APRS-IS] Login response: ${line.substring(1).trim()}',
+      );
       onLogin?.call(_verified);
+    }
+  }
+
+  void _failOversizedLine() {
+    onDiagnostic?.call(
+      '[APRS-IS] Server sent a line longer than $maxLineLength characters; '
+      'reconnecting.',
+    );
+    _lineBuffer.clear();
+    _loginTimer?.cancel();
+    _loginTimer = null;
+    _verified = false;
+    _state = AprsIsConnectionState.disconnected;
+    unawaited(_closeNetworkAfterProtocolFailure());
+  }
+
+  Future<void> _closeNetworkAfterProtocolFailure() async {
+    try {
+      await network.close();
+    } catch (e) {
+      onDiagnostic?.call('[APRS-IS] Session cleanup failed: $e');
     }
   }
 
@@ -214,8 +288,7 @@ class AprsIsClient {
     // Never gate a packet that already came from the internet.
     if (aprsPacket.fromAprsIs) return false;
     // Must be a UI frame with at least source + destination.
-    if (packet.type != FrameType.uFrameUi &&
-        packet.type != FrameType.uFrame) {
+    if (packet.type != FrameType.uFrameUi && packet.type != FrameType.uFrame) {
       return false;
     }
     if (packet.addresses.length < 2) return false;

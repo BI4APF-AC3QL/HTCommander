@@ -228,8 +228,14 @@ class BtStreamHandler
   BtStreamHandler() = default;
   ~BtStreamHandler() override { DestroyMessageWindow(); }
 
-  void Send(const flutter::EncodableValue& value) {
+  bool Send(const flutter::EncodableValue& value) {
     std::lock_guard<std::mutex> lock(mutex_);
+    const size_t incoming_bytes = DataBytes(value);
+    constexpr size_t kMaxPendingDataBytes = 1024 * 1024;
+    if (incoming_bytes > 0 &&
+        pending_data_bytes_ + incoming_bytes > kMaxPendingDataBytes) {
+      return false;
+    }
     // Adjacent chunks from the same stream may be concatenated: RFCOMM is a
     // byte stream, not a packet transport. Keep connection events in order.
     bool merged = false;
@@ -246,13 +252,18 @@ class BtStreamHandler
           const auto* new_bytes = std::get_if<std::vector<uint8_t>>(&new_data->second);
           if (old_bytes && new_bytes && old_bytes->size() + new_bytes->size() <= 32768) {
             old_bytes->insert(old_bytes->end(), new_bytes->begin(), new_bytes->end());
+            pending_data_bytes_ += incoming_bytes;
             merged = true;
           }
         }
       }
     }
-    if (!merged) pending_events_.push_back(value);
+    if (!merged) {
+      pending_data_bytes_ += incoming_bytes;
+      pending_events_.push_back(value);
+    }
     ScheduleDrainLocked();
+    return true;
   }
 
  protected:
@@ -278,6 +289,7 @@ class BtStreamHandler
     std::lock_guard<std::mutex> lock(mutex_);
     sink_ = nullptr;
     pending_events_.clear();
+    pending_data_bytes_ = 0;
     drain_posted_ = false;
     return nullptr;
   }
@@ -288,6 +300,7 @@ class BtStreamHandler
   std::mutex mutex_;
   std::unique_ptr<flutter::EventSink<flutter::EncodableValue>> sink_;
   std::deque<flutter::EncodableValue> pending_events_;
+  size_t pending_data_bytes_ = 0;
   bool drain_posted_ = false;
   HWND message_hwnd_ = nullptr;
 
@@ -305,6 +318,10 @@ class BtStreamHandler
       if (!sink_) return;
       constexpr size_t kMaxEventsPerTurn = 32;
       while (!pending_events_.empty() && events.size() < kMaxEventsPerTurn) {
+        const size_t data_bytes = DataBytes(pending_events_.front());
+        pending_data_bytes_ = data_bytes > pending_data_bytes_
+            ? 0
+            : pending_data_bytes_ - data_bytes;
         events.push_back(std::move(pending_events_.front()));
         pending_events_.pop_front();
       }
@@ -314,6 +331,16 @@ class BtStreamHandler
       if (!sink_) break;
       try { sink_->Success(ev); } catch (...) {}
     }
+  }
+
+  static size_t DataBytes(const flutter::EncodableValue& value) {
+    const auto* event = std::get_if<flutter::EncodableMap>(&value);
+    if (!event) return 0;
+    using EV = flutter::EncodableValue;
+    const auto data = event->find(EV("data"));
+    if (data == event->end()) return 0;
+    const auto* bytes = std::get_if<std::vector<uint8_t>>(&data->second);
+    return bytes ? bytes->size() : 0;
   }
 
   // Must be called on the platform thread (from OnListen).
@@ -431,7 +458,7 @@ struct BluetoothClassicPlugin::Impl {
   void ReadLoop(std::shared_ptr<RfcommConn> conn, bool is_audio);
 
   // Thread-safe event dispatch.
-  void SendEvent(bool is_audio,
+  bool SendEvent(bool is_audio,
                  const std::string& type,
                  const std::string& address,
                  const std::vector<uint8_t>* data = nullptr);
@@ -570,13 +597,13 @@ void BluetoothClassicPlugin::Impl::HandleMethodCall(
 // ---------------------------------------------------------------------------
 // SendEvent — thread-safe dispatch through an EventChannel sink
 // ---------------------------------------------------------------------------
-void BluetoothClassicPlugin::Impl::SendEvent(
+bool BluetoothClassicPlugin::Impl::SendEvent(
     bool is_audio,
     const std::string& type,
     const std::string& address,
     const std::vector<uint8_t>* data) {
 
-  if (shutdown.load()) return;
+  if (shutdown.load()) return false;
 
   flutter::EncodableMap event;
   event[flutter::EncodableValue("event")]   = flutter::EncodableValue(type);
@@ -585,11 +612,8 @@ void BluetoothClassicPlugin::Impl::SendEvent(
     event[flutter::EncodableValue("data")] = flutter::EncodableValue(*data);
   }
   auto ev = flutter::EncodableValue(std::move(event));
-  if (is_audio) {
-    if (audio_handler) audio_handler->Send(ev);
-  } else {
-    if (data_handler) data_handler->Send(ev);
-  }
+  if (is_audio) return audio_handler && audio_handler->Send(ev);
+  return data_handler && data_handler->Send(ev);
 }
 
 // ---------------------------------------------------------------------------
@@ -710,7 +734,14 @@ void BluetoothClassicPlugin::Impl::ReadLoop(
       std::vector<uint8_t> buf(available);
       conn->reader.ReadBytes(buf);
 
-      SendEvent(is_audio, "data", conn->address, &buf);
+      if (!SendEvent(is_audio, "data", conn->address, &buf)) {
+        // The Flutter event queue has a hard byte ceiling. If the UI isolate
+        // cannot keep up, stop this byte stream and reconnect instead of
+        // retaining unbounded data or silently losing bytes mid-frame.
+        SendEvent(is_audio, "overflow", conn->address);
+        try { conn->socket.Close(); } catch (...) {}
+        break;
+      }
     } catch (...) {
       break;  // Socket closed or error.
     }

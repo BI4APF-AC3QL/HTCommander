@@ -63,7 +63,10 @@ class WinlinkDebugEntry {
 /// The Winlink B2F protocol client. Supports both TCP (telnet to a CMS server)
 /// and X25 (AX.25 session over radio) transports.
 class WinlinkClient {
-  WinlinkClient() {
+  WinlinkClient({
+    this.tcpConnectTimeout = const Duration(seconds: 15),
+    this.tcpSessionStartTimeout = const Duration(seconds: 30),
+  }) {
     _broker = DataBrokerClient();
 
     // Subscribe to broker events to start syncing
@@ -113,6 +116,9 @@ class WinlinkClient {
   int _tcpPort = 0;
   bool _tcpUseTls = true;
   bool _sessionDataReceived = false;
+  final Duration tcpConnectTimeout;
+  final Duration tcpSessionStartTimeout;
+  Timer? _tcpSessionStartTimer;
   bool _userDisconnect = false;
   int _tcpRetryCount = 0;
   static const int _maxTcpRetries = 3;
@@ -753,17 +759,34 @@ class WinlinkClient {
 
       if (useTls) {
         _stateMessage('Establishing secure connection...');
-        _tcpSocket = await SecureSocket.connect(server, port);
+        _tcpSocket = await SecureSocket.connect(
+          server,
+          port,
+          timeout: tcpConnectTimeout,
+        );
         _broker.logInfo('[WinlinkClient] TLS connection established');
         _stateMessage('Secure connection established.');
       } else {
-        _tcpSocket = await Socket.connect(server, port);
+        _tcpSocket = await Socket.connect(
+          server,
+          port,
+          timeout: tcpConnectTimeout,
+        );
       }
 
       _setConnectionState(WinlinkConnectionState.connected);
 
       // Start receiving data
       _tcpRunning = true;
+      _tcpSessionStartTimer?.cancel();
+      _tcpSessionStartTimer = Timer(tcpSessionStartTimeout, () {
+        if (!_tcpRunning || _sessionDataReceived) return;
+        _broker.logError(
+          '[WinlinkClient] No CMS session prompt received within '
+          '${tcpSessionStartTimeout.inSeconds}s',
+        );
+        _handleTcpClosed(error: 'CMS session prompt timed out');
+      });
       _tcpSubscription = _tcpSocket!.listen(
         (data) => _processStream(data),
         onError: (Object ex) {
@@ -805,8 +828,8 @@ class WinlinkClient {
     if (!_userDisconnect && !_sessionDataReceived) {
       // Exhausted retries without ever establishing a session.
       _errorMessage(
-        'Could not establish a Winlink session: the server kept closing '
-        'the connection. Please try again in a moment.',
+        'Could not establish a Winlink session: the server closed the '
+        'connection or did not send a prompt in time. Please try again.',
       );
     } else if (error != null && !_userDisconnect) {
       _errorMessage('TCP Receive error: $error');
@@ -855,6 +878,8 @@ class WinlinkClient {
   }
 
   void _cleanupTcp() {
+    _tcpSessionStartTimer?.cancel();
+    _tcpSessionStartTimer = null;
     try {
       _tcpSubscription?.cancel();
       _tcpSubscription = null;
@@ -937,6 +962,8 @@ class WinlinkClient {
     // the transient-drop auto-retry (which is only for connects that never
     // produce any data).
     _sessionDataReceived = true;
+    _tcpSessionStartTimer?.cancel();
+    _tcpSessionStartTimer = null;
 
     // This is embedded mail sent in compressed format
     if (_sessionState.containsKey('wlMailBinary')) {

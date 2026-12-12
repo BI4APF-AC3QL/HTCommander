@@ -817,6 +817,7 @@
   "mapFilterLast12": "Ostatnie 12 godzin",
   "mapFilterLast24": "Ostatnie 24 godziny",
   "mapCacheTitle": "Zapisz obszar mapy w pamięci podręcznej",
+  "mapCacheTooManyTiles": "Obszar jest za duży. Wybierz mniejszy obszar (maksymalnie 1 000 kafelków na pobieranie).",
   "mapCachePrompt": "Pobrać {count} kafelków dla poziomów powiększenia {minZoom}–{maxZoom}?\n\nSpowoduje to zapisanie wybranego obszaru w pamięci podręcznej do użytku offline.",
   "mapDownloadingTitle": "Pobieranie kafelków",
   "mapTilesProgress": "{done} / {total} kafelków",

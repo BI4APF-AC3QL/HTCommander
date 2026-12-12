@@ -1607,6 +1607,7 @@
   "mapFilterLast12": "Last 12 Hours",
   "mapFilterLast24": "Last 24 Hours",
   "mapCacheTitle": "Cache Map Area",
+  "mapCacheTooManyTiles": "The area is too large. Select a smaller area (maximum 1,000 tiles per download).",
   "mapCachePrompt": "Download {count} tiles for zoom levels {minZoom}–{maxZoom}?\n\nThis will cache the selected area for offline use.",
   "@mapCachePrompt": {
     "placeholders": {

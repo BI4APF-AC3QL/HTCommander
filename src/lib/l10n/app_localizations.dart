@@ -4642,6 +4642,12 @@ abstract class AppLocalizations {
   /// **'Cache Map Area'**
   String get mapCacheTitle;
 
+  /// No description provided for @mapCacheTooManyTiles.
+  ///
+  /// In en, this message translates to:
+  /// **'The area is too large. Select a smaller area (maximum 1,000 tiles per download).'**
+  String get mapCacheTooManyTiles;
+
   /// No description provided for @mapCachePrompt.
   ///
   /// In en, this message translates to:
