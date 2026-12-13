@@ -17,8 +17,8 @@ limitations under the License.
 //
 // iax2_network_io.dart - dart:io implementation of Iax2Network. Binds one UDP
 // socket on an ephemeral local port; IAX2 replies come back to that same port.
-// Host names are resolved once and cached. Not exercised by unit tests (real
-// sockets); the call logic is tested against a fake network.
+// Host names are resolved once and cached. UDP loopback smoke coverage is in
+// tools/udp_network_smoke_test.dart; the call logic uses a fake network.
 //
 
 import 'dart:async';
@@ -28,9 +28,18 @@ import 'dart:typed_data';
 import 'iax2_network.dart';
 
 class DartIoIax2Network implements Iax2Network {
+  static const Duration _dnsTimeout = Duration(seconds: 5);
+
+  DartIoIax2Network({InternetAddress? bindAddress})
+    : _bindAddress = bindAddress ?? InternetAddress.anyIPv4;
+
+  final InternetAddress _bindAddress;
+
   RawDatagramSocket? _sock;
   StreamSubscription<RawSocketEvent>? _sub;
+  int _generation = 0;
   final Map<String, InternetAddress> _resolved = <String, InternetAddress>{};
+  final Set<String> _resolving = <String>{};
 
   /// Optional sink for human-readable connection diagnostics (resolved IP
   /// addresses, DNS failures). Wired by the manager to the Debug tab.
@@ -44,9 +53,21 @@ class DartIoIax2Network implements Iax2Network {
 
   @override
   Future<void> open({int bindPort = 0}) async {
-    final RawDatagramSocket sock =
-        await RawDatagramSocket.bind(InternetAddress.anyIPv4, bindPort);
+    final generation = ++_generation;
+    final RawDatagramSocket sock = await RawDatagramSocket.bind(
+      _bindAddress,
+      bindPort,
+      reuseAddress: false,
+    );
+    if (generation != _generation) {
+      sock.close();
+      return;
+    }
     _sock = sock;
+    // This socket only receives after opening. Disable writable notifications:
+    // on Windows they can be emitted continuously and delay queued UDP reads.
+    sock.writeEventsEnabled = false;
+    sock.readEventsEnabled = true;
     _sub = sock.listen(_onEvent);
   }
 
@@ -54,11 +75,18 @@ class DartIoIax2Network implements Iax2Network {
     if (e != RawSocketEvent.read) return;
     final RawDatagramSocket? sock = _sock;
     if (sock == null) return;
-    final Datagram? dg = sock.receive();
-    if (dg == null) return;
-    _in.add(Iax2Datagram(
-        dg.address.address, dg.port, Uint8List.fromList(dg.data)));
+    while (true) {
+      final Datagram? dg = sock.receive();
+      if (dg == null) return;
+      if (_in.isClosed) continue;
+      _in.add(
+        Iax2Datagram(dg.address.address, dg.port, Uint8List.fromList(dg.data)),
+      );
+    }
   }
+
+  /// Local UDP port selected by the operating system after [open].
+  int? get boundPort => _sock?.port;
 
   @override
   void send(String host, int port, Uint8List data) {
@@ -81,28 +109,40 @@ class DartIoIax2Network implements Iax2Network {
   }
 
   Future<void> _resolveAndSend(String host, int port, Uint8List data) async {
+    // IAX2 retransmits while the first NEW frame is awaiting a reply. Coalesce
+    // those sends while DNS is pending instead of starting one lookup per retry.
+    if (!_resolving.add(host)) return;
+    final generation = _generation;
     try {
-      final List<InternetAddress> addrs =
-          await InternetAddress.lookup(host, type: InternetAddressType.IPv4);
+      final List<InternetAddress> addrs = await InternetAddress.lookup(
+        host,
+        type: InternetAddressType.IPv4,
+      ).timeout(_dnsTimeout);
       if (addrs.isEmpty) {
         onDiagnostic?.call('DNS lookup for $host returned no IPv4 address');
         return;
       }
+      if (generation != _generation || _sock == null) return;
       final InternetAddress addr = addrs.first;
       _resolved[host] = addr;
       onDiagnostic?.call('Resolved $host to ${addr.address}:$port');
       _sock?.send(data, addr, port);
     } catch (e) {
       onDiagnostic?.call('DNS lookup failed for $host: $e');
+    } finally {
+      if (generation == _generation) _resolving.remove(host);
     }
   }
 
   @override
   Future<void> close() async {
+    _generation++;
     await _sub?.cancel();
     _sub = null;
     _sock?.close();
     _sock = null;
+    _resolving.clear();
+    _resolved.clear();
     if (!_in.isClosed) await _in.close();
   }
 }

@@ -39,6 +39,7 @@ import 'package:http/http.dart' as http;
 
 import '../aprs/aprs_util.dart';
 import 'data_broker_client.dart';
+import '../utils/bounded_http_response.dart';
 
 /// Background isolate handler for FCM messages received while the app is not in
 /// the foreground. The OS displays notification-type messages itself; this
@@ -458,7 +459,8 @@ class AprsCloudService {
       // pulls, or a copy already delivered by the live APRS-IS connection).
       // Direction is part of the key so a sent and a received copy of the same
       // text between the same peers are never conflated.
-      final key = '$direction\u0000$peer\u0000$seqId\u0000$text'
+      final key =
+          '$direction\u0000$peer\u0000$seqId\u0000$text'
           '\u0000${time.millisecondsSinceEpoch}';
       if (!_markInjected(key)) continue;
 
@@ -713,20 +715,42 @@ class AprsCloudService {
     String path,
     Map<String, Object?> body,
   ) async {
+    final abort = Completer<void>();
+    void abortRequest() {
+      if (!abort.isCompleted) abort.complete();
+    }
+
     try {
+      final request =
+          http.AbortableRequest(
+              'POST',
+              Uri.parse('$_baseUrl$path'),
+              abortTrigger: abort.future,
+            )
+            ..headers['content-type'] = 'application/json'
+            ..body = jsonEncode(body);
       final resp = await _http
-          .post(
-            Uri.parse('$_baseUrl$path'),
-            headers: const {'content-type': 'application/json'},
-            body: jsonEncode(body),
-          )
-          .timeout(_requestTimeout);
+          .send(request)
+          .timeout(
+            _requestTimeout,
+            onTimeout: () {
+              abortRequest();
+              throw TimeoutException('APRS Cloud request timed out');
+            },
+          );
+      final bytes = await readBoundedHttpResponse(
+        resp,
+        maxBytes: 2 * 1024 * 1024,
+        idleTimeout: _requestTimeout,
+        totalTimeout: _requestTimeout,
+        abortRequest: abortRequest,
+      );
       if (resp.statusCode < 200 || resp.statusCode >= 300) {
         _broker.logError('[APRS-Cloud] $path -> HTTP ${resp.statusCode}');
         // Still try to decode an error body for callers to inspect.
       }
-      if (resp.body.isEmpty) return <String, Object?>{};
-      final decoded = jsonDecode(resp.body);
+      if (bytes.isEmpty) return <String, Object?>{};
+      final decoded = jsonDecode(utf8.decode(bytes));
       return decoded is Map<String, Object?>
           ? decoded
           : (decoded is Map ? decoded.cast<String, Object?>() : null);

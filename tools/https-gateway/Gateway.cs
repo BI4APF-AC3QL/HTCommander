@@ -6,6 +6,9 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
+using System.Net;
+using System.Net.Sockets;
 using System.Windows.Forms;
 using System.Drawing;
 
@@ -42,8 +45,46 @@ class Gateway : Form {
         string storage=Path.Combine(root,"certificates").Replace("\\","/");
         File.WriteAllText(Path.Combine(root,"backend-port.txt"),port.Value.ToString());
         File.WriteAllText(Path.Combine(root,"gateway-domain.txt"),Domain);
-        File.WriteAllText(Path.Combine(root,"Caddyfile"), "{\n    storage file_system {\n        root \""+storage+"\"\n    }\n}\n"+Domain+" {\n    reverse_proxy 127.0.0.1:"+port.Value+" {\n        header_up Host "+Domain+"\n        header_down Referrer-Policy same-origin\n    }\n}\n",new UTF8Encoding(false));
+        // Avoid Caddy's default HTTP-to-HTTPS listener on TCP/80. TLS-ALPN
+        // certificate validation still uses TCP/443.
+        File.WriteAllText(Path.Combine(root,"Caddyfile"), "{\n    auto_https disable_redirects\n    storage file_system {\n        root \""+storage+"\"\n    }\n}\n"+Domain+" {\n    reverse_proxy 127.0.0.1:"+port.Value+" {\n        header_up Host "+Domain+"\n        header_down Referrer-Policy same-origin\n    }\n}\n",new UTF8Encoding(false));
         return exe;
+    }
+    static bool HasUsableAddress(string host) {
+        try {
+            foreach(IPAddress address in Dns.GetHostAddresses(host)) {
+                if(IPAddress.IsLoopback(address)) continue;
+                if(address.AddressFamily==AddressFamily.InterNetwork) {
+                    byte[] b=address.GetAddressBytes();
+                    if(b[0]==0 || b[0]==10 || b[0]==127 || b[0]>=224 ||
+                       (b[0]==169 && b[1]==254) || (b[0]==172 && b[1]>=16 && b[1]<=31) ||
+                       (b[0]==192 && b[1]==168) || (b[0]==100 && b[1]>=64 && b[1]<=127) ||
+                       (b[0]==192 && b[1]==0) || (b[0]==198 && (b[1]==18 || b[1]==19)) ||
+                       (b[0]==198 && b[1]==51 && b[2]==100) ||
+                       (b[0]==203 && b[1]==0 && b[2]==113)) continue;
+                    return true;
+                }
+                if(address.AddressFamily==AddressFamily.InterNetworkV6 && !address.IsIPv6LinkLocal &&
+                   !address.IsIPv6SiteLocal && !address.IsIPv6Multicast && !address.IsIPv6Teredo &&
+                   !address.IsIPv4MappedToIPv6) {
+                    byte[] b=address.GetAddressBytes();
+                    if((b[0]&0xfe)==0xfc || (b[0]==0x20 && b[1]==0x01 && b[2]==0x0d && b[3]==0xb8)) continue;
+                    return true;
+                }
+            }
+        } catch(SocketException) {}
+        return false;
+    }
+    static bool BackendResponds(int backendPort) {
+        try {
+            HttpWebRequest request=(HttpWebRequest)WebRequest.Create("http://127.0.0.1:"+backendPort+"/login");
+            request.Method="GET"; request.Timeout=2500; request.ReadWriteTimeout=2500; request.Proxy=null;
+            using(HttpWebResponse response=(HttpWebResponse)request.GetResponse()) return (int)response.StatusCode==200;
+        } catch(WebException ex) {
+            HttpWebResponse response=ex.Response as HttpWebResponse;
+            if(response!=null) response.Close();
+            return false;
+        } catch { return false; }
     }
     void Append(string s) {
         if(String.IsNullOrEmpty(s)) return;
@@ -52,9 +93,19 @@ class Gateway : Form {
         if(InvokeRequired) { try { BeginInvoke((Action)(()=>Display(s))); } catch {} } else Display(s);
     }
     void Display(string s) { if(log.TextLength>80000) log.Clear(); log.AppendText(s+Environment.NewLine); }
-    void StartGateway() {
+    async void StartGateway() {
         if(child!=null && !child.HasExited) return;
+        start.Enabled=false; stop.Enabled=false; port.Enabled=false; domain.Enabled=false;
         try {
+            string requestedDomain=Domain; int backendPort=(int)port.Value;
+            if(!ValidDomain(requestedDomain)) throw new Exception("请填写有效的纯域名，例如 radio.example.com；不要包含 https://、端口或路径。 / Enter a DNS hostname only.");
+            status.Text="检查公网 DNS 与本机网页服务…";
+            Task<bool> dnsCheck=Task.Run(()=>HasUsableAddress(requestedDomain));
+            if(await Task.WhenAny(dnsCheck,Task.Delay(6000))!=dnsCheck) throw new Exception("DNS 查询超时，请检查电脑网络后重试。 / DNS lookup timed out.");
+            bool dnsOk=await dnsCheck;
+            if(!dnsOk) throw new Exception("公网 DNS 未解析到可路由的 A/AAAA 地址。请先在域名 DNS 添加正确记录；IPv6-only 网络需添加电脑当前公网 IPv6 的 AAAA 记录。未启动 HTTPS 入口。 / No public A/AAAA record found.");
+            bool backendOk=await Task.Run(()=>BackendResponds(backendPort));
+            if(!backendOk) throw new Exception("本机网页服务没有在 127.0.0.1:"+backendPort+"/login 正常响应 HTTP 200。请在 HTCommander 中启用网页服务并核对端口。 / Backend preflight failed.");
             string exe=Prepare();
             child=new Process(); child.StartInfo=new ProcessStartInfo(exe,"run --config Caddyfile --adapter caddyfile") {
                 WorkingDirectory=root, UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,RedirectStandardOutput=true
@@ -63,7 +114,7 @@ class Gateway : Form {
             child.OutputDataReceived+=(s,e)=>Append(e.Data); child.ErrorDataReceived+=(s,e)=>Append(e.Data);
             child.Exited+=(s,e)=> { if(!closing && IsHandleCreated) try { BeginInvoke((Action)(()=> { status.Text="HTTPS 进程已停止，请检查日志。"; start.Enabled=true; stop.Enabled=false; port.Enabled=true;domain.Enabled=true; })); } catch {} };
             child.Start(); child.BeginOutputReadLine(); child.BeginErrorReadLine();
-            status.Text="HTTPS 进程运行中；证书与外网连通性请查看日志并用手机验证。";
+            status.Text="HTTPS 进程已启动；请查看日志确认 ACME 证书签发，再从外网验证。";
             start.Enabled=false; stop.Enabled=true; port.Enabled=false;domain.Enabled=false;
             Append("启动入口 https://"+Domain+" → 127.0.0.1:"+port.Value);
         } catch(Exception ex) { Append(ex.Message); status.Text="启动失败："+ex.Message; start.Enabled=true; stop.Enabled=false; port.Enabled=true;domain.Enabled=true; }
@@ -85,7 +136,7 @@ class Gateway : Form {
         var settings=new FlowLayoutPanel { Dock=DockStyle.Fill };
         settings.Controls.Add(new Label { Text="公网域名 / Domain",AutoSize=true,Padding=new Padding(0,6,0,0) });settings.Controls.Add(domain);
         settings.Controls.Add(new Label { Text="填写自己的域名，例如 radio.example.com",AutoSize=true });layout.Controls.Add(settings,0,0);
-        layout.Controls.Add(new Label { Dock=DockStyle.Fill, Text="1. 域名 A / AAAA 记录指向电台电脑可达的公网地址。\n2. IPv4 路由器映射 TCP 80/443；IPv6 放行入站防火墙。\n3. HTCommander 开启远程网页服务，端口与下方一致，设置密码；\n   外网 HTTPS 地址填写 https://你的域名。\n关闭窗口将停止入口；程序不修改防火墙或发射权限。 / See configuration guide." },0,1);
+        layout.Controls.Add(new Label { Dock=DockStyle.Fill, Text="1. 域名 A / AAAA 记录指向电台电脑可达的公网地址；IPv6-only 必须有正确 AAAA。\n2. IPv6 放行入站 TCP 443；IPv4 网络将 TCP 443 转发至此电脑。此入口不监听 TCP 80。\n3. HTCommander 开启网页服务，端口与下方一致，设置密码；外网 HTTPS 地址填写 https://你的域名。\n启动前会检查 DNS 和本机 /login；证书签发仍需公网能访问 TCP 443。关闭窗口将停止入口。" },0,1);
         var buttons=new FlowLayoutPanel { Dock=DockStyle.Fill };
         buttons.Controls.Add(new Label { Text="后端端口",AutoSize=true,Padding=new Padding(0,6,0,0) });buttons.Controls.Add(port);
         start.Text="启动入口"; stop.Text="停止入口"; stop.Enabled=false;
@@ -105,7 +156,7 @@ class Gateway : Form {
                 Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
                 using(var form=new Gateway()) {
                     if(args.Length>0 && args[0]=="--self-test") {
-                        if(ValidDomain("https://radio.example.com") || ValidDomain("evil.example\n}") || ValidDomain("127.0.0.1") || !ValidDomain("radio.example.com")) return 2;
+                        if(ValidDomain("https://radio.example.com") || ValidDomain("evil.example\n}") || ValidDomain("127.0.0.1") || !ValidDomain("radio.example.com") || HasUsableAddress("localhost") || BackendResponds(1)) return 2;
                         form.domain.Text="radio.example.com";
                         form.port.Value=18080;
                         string exe=form.Prepare();

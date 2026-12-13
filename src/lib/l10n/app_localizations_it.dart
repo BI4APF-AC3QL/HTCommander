@@ -2547,6 +2547,10 @@ class AppLocalizationsIt extends AppLocalizations {
   String get mapCacheTitle => 'Memorizza area della mappa';
 
   @override
+  String get mapCacheTooManyTiles =>
+      'Area troppo grande. Seleziona un\'area più piccola (massimo 1.000 riquadri per download).';
+
+  @override
   String mapCachePrompt(int count, int minZoom, int maxZoom) {
     return 'Scaricare $count tile per i livelli di zoom $minZoom–$maxZoom?\n\nQuesto memorizzerà l\'area selezionata per l\'uso offline.';
   }

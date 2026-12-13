@@ -24,7 +24,6 @@ import 'package:path_provider/path_provider.dart';
 import 'data_broker.dart';
 import 'tls_ca_bundle.dart';
 
-
 /// Recognizer family a model belongs to; selects the sherpa-onnx config the
 /// recognition isolate builds.
 enum SttModelFamily { senseVoice, whisper, streamingZipformer }
@@ -100,6 +99,13 @@ class SttModelStatus {
 /// Downloads, caches, and reports status for the selectable speech-to-text
 /// models, downloading and extracting each on first use.
 class SherpaModelManager {
+  static const Duration _downloadConnectTimeout = Duration(seconds: 15);
+  static const Duration _downloadResponseTimeout = Duration(seconds: 30);
+  static const Duration _downloadIdleTimeout = Duration(seconds: 45);
+  // The largest currently offered model is labeled as an approximately 1 GiB
+  // download. Leave room for archive variation while bounding disk use.
+  static const int _maxArchiveBytes = 2 * 1024 * 1024 * 1024;
+
   SherpaModelManager._();
 
   static const String _releaseBase =
@@ -313,7 +319,12 @@ class SherpaModelManager {
       });
 
       n.value = const SttModelStatus(SttModelState.installing);
-      final ok = await _extractWithProgress(model, archiveFile.path, dir.path, n);
+      final ok = await _extractWithProgress(
+        model,
+        archiveFile.path,
+        dir.path,
+        n,
+      );
 
       // Best-effort cleanup of the downloaded archive.
       try {
@@ -345,7 +356,10 @@ class SherpaModelManager {
 
   /// Resolves model file paths from an already known install directory without
   /// downloading or extracting any files.
-  static SttModelPaths resolveInstalledModelPaths(SttModel model, Directory dir) {
+  static SttModelPaths resolveInstalledModelPaths(
+    SttModel model,
+    Directory dir,
+  ) {
     return _resolve(model, dir);
   }
 
@@ -411,10 +425,15 @@ class SherpaModelManager {
     File dest,
     void Function(int received, int total) onProgress,
   ) async {
-    final client = context == null ? HttpClient() : HttpClient(context: context);
+    final client =
+        (context == null ? HttpClient() : HttpClient(context: context))
+          ..connectionTimeout = _downloadConnectTimeout
+          ..idleTimeout = _downloadIdleTimeout;
     try {
-      final request = await client.getUrl(Uri.parse(url));
-      final response = await request.close();
+      final request = await client
+          .getUrl(Uri.parse(url))
+          .timeout(_downloadResponseTimeout);
+      final response = await request.close().timeout(_downloadResponseTimeout);
       if (response.statusCode != HttpStatus.ok) {
         throw HttpException(
           'Download failed (HTTP ${response.statusCode})',
@@ -423,10 +442,16 @@ class SherpaModelManager {
       }
 
       final total = response.contentLength;
+      if (total > _maxArchiveBytes) {
+        throw const HttpException('Model archive exceeds 2 GiB');
+      }
       var received = 0;
       final sink = dest.openWrite();
       try {
-        await for (final chunk in response) {
+        await for (final chunk in response.timeout(_downloadIdleTimeout)) {
+          if (received + chunk.length > _maxArchiveBytes) {
+            throw const HttpException('Model archive exceeds 2 GiB');
+          }
           sink.add(chunk);
           received += chunk.length;
           onProgress(received, total);
@@ -436,7 +461,7 @@ class SherpaModelManager {
         await sink.close();
       }
     } finally {
-      client.close();
+      client.close(force: true);
     }
   }
 }
@@ -452,9 +477,7 @@ void _extractIsolate(List<Object> args) {
   final outDir = args[2] as String;
   final spec = (args[3] as Map).cast<String, String>();
   // Archive base name -> local file name to write.
-  final wanted = <String, String>{
-    for (final e in spec.entries) e.value: e.key,
-  };
+  final wanted = <String, String>{for (final e in spec.entries) e.value: e.key};
   try {
     final total = File(archivePath).lengthSync();
     final input = InputFileStream(archivePath);

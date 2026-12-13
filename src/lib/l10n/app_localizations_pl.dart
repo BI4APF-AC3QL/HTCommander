@@ -2542,6 +2542,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get mapCacheTitle => 'Zapisz obszar mapy w pamięci podręcznej';
 
   @override
+  String get mapCacheTooManyTiles =>
+      'Obszar jest za duży. Wybierz mniejszy obszar (maksymalnie 1 000 kafelków na pobieranie).';
+
+  @override
   String mapCachePrompt(int count, int minZoom, int maxZoom) {
     return 'Pobrać $count kafelków dla poziomów powiększenia $minZoom–$maxZoom?\n\nSpowoduje to zapisanie wybranego obszaru w pamięci podręcznej do użytku offline.';
   }

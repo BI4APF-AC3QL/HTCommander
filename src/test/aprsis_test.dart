@@ -16,11 +16,14 @@ limitations under the License.
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:htcommander/aprs/aprs_packet.dart';
 import 'package:htcommander/aprsis/aprsfi_client.dart';
 import 'package:htcommander/aprsis/aprsis_client.dart';
+import 'package:htcommander/aprsis/aprsis_gate_queue.dart';
+import 'package:htcommander/aprsis/aprsis_network_io.dart';
 import 'package:htcommander/aprsis/tnc2_codec.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -32,6 +35,7 @@ class _FakeAprsIsNetwork implements AprsIsNetwork {
   final Completer<void> _done = Completer<void>();
   final List<String> sent = [];
   bool connected = false;
+  bool acceptWrites = true;
 
   void serverSend(String text) => _incoming.add(text);
 
@@ -41,7 +45,11 @@ class _FakeAprsIsNetwork implements AprsIsNetwork {
   }
 
   @override
-  void sendLine(String line) => sent.add(line);
+  Future<bool> sendLine(String line) async {
+    if (!connected || !acceptWrites) return false;
+    sent.add(line);
+    return true;
+  }
 
   @override
   Stream<String> get incoming => _incoming.stream;
@@ -66,6 +74,101 @@ AprsPacket _parseTnc2(String line) {
 }
 
 void main() {
+  group('DartIoAprsIsNetwork', () {
+    test('reports a line after the local socket flush completes', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final accepted = Completer<Socket>();
+      final serverSubscription = server.listen(accepted.complete);
+      final network = DartIoAprsIsNetwork();
+      Socket? peer;
+      try {
+        await network.connect('127.0.0.1', server.port);
+        peer = await accepted.future.timeout(const Duration(seconds: 2));
+        final receivedLine = peer
+            .cast<List<int>>()
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())
+            .first;
+
+        expect(await network.sendLine('N0CALL>APRS:test'), isTrue);
+        expect(
+          await receivedLine.timeout(const Duration(seconds: 2)),
+          'N0CALL>APRS:test',
+        );
+      } finally {
+        await network.close();
+        peer?.destroy();
+        await serverSubscription.cancel();
+        await server.close();
+      }
+    });
+
+    test(
+      'rejects writes over the pending byte limit and closes the stream',
+      () async {
+        final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        final accepted = Completer<Socket>();
+        final serverSubscription = server.listen(accepted.complete);
+        final network = DartIoAprsIsNetwork(maxPendingWriteBytes: 2);
+        Socket? peer;
+        try {
+          await network.connect('127.0.0.1', server.port);
+          peer = await accepted.future.timeout(const Duration(seconds: 2));
+
+          expect(await network.sendLine('X'), isFalse);
+          await network.done.timeout(const Duration(seconds: 2));
+        } finally {
+          await network.close();
+          peer?.destroy();
+          await serverSubscription.cancel();
+          await server.close();
+        }
+      },
+    );
+  });
+
+  group('AprsIsGateQueue', () {
+    test('expires stale RF packets and preserves receive order', () {
+      final queue = AprsIsGateQueue(
+        maxEntries: 4,
+        maxAge: const Duration(seconds: 30),
+      );
+      final now = DateTime.utc(2026, 12, 13);
+      queue.add('one', now);
+      queue.add('two', now.add(const Duration(seconds: 1)));
+
+      final pending = queue.takeAll(now.add(const Duration(seconds: 31)));
+
+      expect(pending.map((entry) => entry.line), ['two']);
+      expect(queue.isEmpty, isTrue);
+    });
+
+    test('keeps the newest entries when capacity is reached', () {
+      final queue = AprsIsGateQueue(maxEntries: 2);
+      final now = DateTime.utc(2026, 12, 13);
+
+      expect(queue.add('one', now), isFalse);
+      expect(queue.add('two', now), isFalse);
+      expect(queue.add('three', now), isTrue);
+      expect(queue.takeAll(now).map((entry) => entry.line), ['two', 'three']);
+    });
+
+    test('restores a failed write before newer packets', () {
+      final queue = AprsIsGateQueue(maxEntries: 2);
+      final now = DateTime.utc(2026, 12, 13);
+      queue.add('first', now);
+      final failed = queue.takeNext(now)!;
+      queue.add('second', now);
+      queue.add('third', now);
+
+      expect(queue.putBackFirst(failed, now), isTrue);
+      expect(queue.takeAll(now).map((entry) => entry.line), [
+        'first',
+        'second',
+      ]);
+    });
+  });
+
   group('AprsFiClient', () {
     test('keeps the earliest identical retransmission', () async {
       final client = MockClient((_) async {
@@ -240,6 +343,74 @@ void main() {
       expect(verified, isTrue);
       expect(client.isVerified, isTrue);
       expect(client.state, AprsIsConnectionState.connected);
+      expect(client.canTransmit, isTrue);
+      expect(await client.sendPacketLine('K7VZT-5>APRS:test'), isTrue);
+      expect(net.sent.last, 'K7VZT-5>APRS:test');
+      net.acceptWrites = false;
+      expect(await client.sendPacketLine('K7VZT-5>APRS:failed'), isFalse);
+      await client.close();
+    });
+
+    test('does not permit sending until the server verifies login', () async {
+      final net = _FakeAprsIsNetwork();
+      final client = AprsIsClient(
+        callsign: 'K7VZT',
+        passcode: '12345',
+        softwareName: 'HTCommander',
+        softwareVersion: '1.0',
+        filter: '',
+        network: net,
+      );
+      await client.open('example.com', 14580);
+      net.serverSend('# logresp K7VZT unverified, server T2XYZ\r\n');
+      await Future<void>.delayed(Duration.zero);
+
+      expect(client.state, AprsIsConnectionState.connected);
+      expect(client.isVerified, isFalse);
+      expect(client.canTransmit, isFalse);
+      expect(await client.sendPacketLine('K7VZT>APRS:must-not-send'), isFalse);
+      expect(net.sent, [client.buildLoginLine()]);
+      await client.close();
+    });
+
+    test(
+      'closes a half-open session when login is never acknowledged',
+      () async {
+        final net = _FakeAprsIsNetwork();
+        final client = AprsIsClient(
+          callsign: 'K7VZT',
+          passcode: '-1',
+          softwareName: 'HTCommander',
+          softwareVersion: '1.0',
+          filter: '',
+          network: net,
+          loginTimeout: const Duration(milliseconds: 10),
+        );
+        await client.open('example.com', 14580);
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+
+        expect(client.state, AprsIsConnectionState.disconnected);
+        expect(net.connected, isFalse);
+      },
+    );
+
+    test('closes a session when the server sends an oversized line', () async {
+      final net = _FakeAprsIsNetwork();
+      final client = AprsIsClient(
+        callsign: 'K7VZT',
+        passcode: '-1',
+        softwareName: 'HTCommander',
+        softwareVersion: '1.0',
+        filter: '',
+        network: net,
+        maxLineLength: 8,
+      );
+      await client.open('example.com', 14580);
+      net.serverSend('123456789');
+      await Future<void>.delayed(Duration.zero);
+
+      expect(client.state, AprsIsConnectionState.disconnected);
+      expect(net.connected, isFalse);
     });
 
     test('reassembles packet lines split across chunks', () async {
@@ -275,7 +446,7 @@ void main() {
       );
       await client.open('example.com', 14580);
       net.sent.clear();
-      client.sendPacketLine('K7VZT>APRS:test');
+      expect(await client.sendPacketLine('K7VZT>APRS:test'), isFalse);
       expect(net.sent, isEmpty);
     });
   });
@@ -322,10 +493,7 @@ void main() {
     test('gates a message to a locally-heard station down to RF', () {
       final aprs = _parseTnc2('W1AW>APRS,TCPIP*::K7VZT    :Hello{1');
       expect(aprs.messageData.addressee.trim(), 'K7VZT');
-      expect(
-        AprsIsClient.shouldGateToRf(aprs, {'K7VZT'}),
-        isTrue,
-      );
+      expect(AprsIsClient.shouldGateToRf(aprs, {'K7VZT'}), isTrue);
       // Not heard locally -> not gated.
       expect(AprsIsClient.shouldGateToRf(aprs, {'N0ONE'}), isFalse);
     });

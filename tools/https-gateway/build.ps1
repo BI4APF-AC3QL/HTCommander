@@ -27,6 +27,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Gateway compilation failed' }
 $selfTest = Start-Process -FilePath $exe -ArgumentList '--self-test' -WindowStyle Hidden -Wait -PassThru
 if ($selfTest.ExitCode -ne 0) { throw "Gateway self-test failed: $($selfTest.ExitCode)" }
 $adapted = [IO.File]::ReadAllText((Join-Path $OutputDirectory 'HTCommander-Gateway-Data/self-test.txt'))
-if (-not $adapted.Contains('127.0.0.1:18080') -or -not $adapted.Contains('radio.example.com') -or -not $adapted.Contains('same-origin')) { throw 'Unexpected adapted gateway configuration' }
+$caddyfile = [IO.File]::ReadAllText((Join-Path $OutputDirectory 'HTCommander-Gateway-Data/Caddyfile'))
+if (-not $adapted.Contains('127.0.0.1:18080') -or -not $adapted.Contains('radio.example.com') -or -not $adapted.Contains('same-origin') -or -not $caddyfile.Contains('auto_https disable_redirects')) { throw 'Unexpected adapted gateway configuration' }
 Copy-Item (Join-Path $caddyDirectory 'LICENSE') (Join-Path $OutputDirectory 'CADDY-LICENSE.txt')
 Write-Output "Built and verified: $exe"

@@ -147,12 +147,9 @@ class WebServer {
         final external = remoteConfig.externalOrigin;
         if (external != null) _allowedHosts.add(Uri.parse(external).host);
       }
-      final listener = await HttpServer.bind(
-        remoteConfig.enabled
-            ? InternetAddress.anyIPv4
-            : InternetAddress.loopbackIPv4,
-        port,
-      );
+      final listener = remoteConfig.enabled
+          ? await _bindRemoteListener()
+          : await HttpServer.bind(InternetAddress.loopbackIPv4, port);
       if (generation != _generation) {
         await listener.close(force: true);
         return false;
@@ -165,12 +162,32 @@ class WebServer {
           // Ignore individual request errors while running.
         },
       );
-      _broker.logInfo('[WebServer] Started on port $port');
+      _broker.logInfo(
+        '[网页服务] 已在 ${listener.address.address}:$port 启动 '
+        '（远程访问=${remoteConfig.enabled ? '已启用' : '未启用'}）',
+      );
       return true;
     } catch (ex) {
-      _broker.logError('[WebServer] Failed to start on port $port: $ex');
+      _broker.logError('[网页服务] 端口 $port 启动失败：$ex');
       _running = false;
       return false;
+    }
+  }
+
+  Future<HttpServer> _bindRemoteListener() async {
+    try {
+      // A dual-stack IPv6 wildcard accepts both native IPv6 and IPv4-mapped
+      // connections, which is required for IPv6-only public hosts.
+      return await HttpServer.bind(
+        InternetAddress.anyIPv6,
+        port,
+        v6Only: false,
+      );
+    } on SocketException catch (error) {
+      _broker.logInfo(
+        '[网页服务] 双栈绑定不可用，改为尝试 IPv4：$error',
+      );
+      return HttpServer.bind(InternetAddress.anyIPv4, port);
     }
   }
 
@@ -191,7 +208,7 @@ class WebServer {
     final listener = _server;
     _server = null;
     await listener?.close(force: true);
-    _broker.logInfo('[WebServer] Stopped');
+    _broker.logInfo('[网页服务] 已停止');
   }
 
   void dispose() {
@@ -276,7 +293,7 @@ class WebServer {
   Future<void> _handleWebSocket(HttpRequest request) async {
     if (request.uri.path != _webSocketPath) {
       request.response.statusCode = HttpStatus.notFound;
-      request.response.write('404 - Not Found');
+      request.response.write('404 - 未找到请求的资源');
       await request.response.close();
       return;
     }
@@ -302,7 +319,7 @@ class WebServer {
     final client = WebSocketClient(clientId, socket);
     socket.pingInterval = const Duration(seconds: 20);
     _clients[clientId] = client;
-    _broker.logInfo('[WebServer] WebSocket client $clientId connected');
+    _broker.logInfo('[网页服务] WebSocket 客户端 $clientId 已连接');
     onClientConnected?.call(client);
     if (remoteConfig.enabled) {
       final session = _cookie(request, 'htc_bridge');
@@ -324,7 +341,7 @@ class WebServer {
             ? utf8.encode(message).length
             : (message is List<int> ? message.length : 0);
         if (size > 65536) {
-          socket.close(WebSocketStatus.messageTooBig, 'Message exceeds 64 KiB');
+          socket.close(WebSocketStatus.messageTooBig, '消息超过 64 KiB');
           return;
         }
         if (message is String) {
@@ -347,7 +364,14 @@ class WebServer {
     _sessionChecks.remove(client.id)?.cancel();
     _clientSessions.remove(client.id);
     if (_clients.remove(client.id) == null) return;
-    _broker.logInfo('[WebServer] WebSocket client ${client.id} disconnected');
+    final closeCode = client._socket.closeCode;
+    final closeReason = client._socket.closeReason;
+    final closeDetails = closeCode == null
+        ? '未收到关闭码，连接异常结束'
+        : '关闭码 $closeCode${closeReason == null ? '' : '：$closeReason'}';
+    _broker.logInfo(
+      '[网页服务] WebSocket 客户端 ${client.id} 已断开：$closeDetails',
+    );
     onClientDisconnected?.call(client);
   }
 
@@ -367,8 +391,7 @@ class WebServer {
         response.statusCode = HttpStatus.notFound;
         response.headers.contentType = ContentType.text;
         response.write(
-          '404 - Flutter web build not found. Run tools/build_web_app.ps1 or '
-          'place the build under a "web_app" folder next to the app.',
+          '404 - 未找到 Flutter 网页文件。请运行 tools/build_web_app.ps1，或将构建文件放入程序旁的 web_app 文件夹。',
         );
         await response.close();
         return;
@@ -385,7 +408,7 @@ class WebServer {
           relativePath.startsWith('/')) {
         response.statusCode = HttpStatus.badRequest;
         response.headers.contentType = ContentType.text;
-        response.write('400 - Bad Request');
+        response.write('400 - 请求无效');
         await response.close();
         return;
       }
@@ -417,7 +440,7 @@ class WebServer {
       if (!file.existsSync()) {
         response.statusCode = HttpStatus.notFound;
         response.headers.contentType = ContentType.text;
-        response.write('404 - File Not Found');
+        response.write('404 - 未找到文件');
         await response.close();
         return;
       }
@@ -440,7 +463,7 @@ class WebServer {
       try {
         response.statusCode = HttpStatus.internalServerError;
         response.headers.contentType = ContentType.text;
-        response.write('500 - Internal Server Error');
+        response.write('500 - 服务器内部错误');
         await response.close();
       } catch (_) {
         // Response already (partly) sent; nothing more to do.
@@ -482,7 +505,7 @@ class WebServer {
     if (_auth.rateLimited(address)) {
       response.statusCode = HttpStatus.tooManyRequests;
       response.headers.set('Retry-After', '60');
-      response.write('Too many login attempts. Retry in one minute.');
+      response.write('登录尝试次数过多，请一分钟后重试。');
       await response.close();
       return;
     }

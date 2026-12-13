@@ -2546,6 +2546,10 @@ class AppLocalizationsEs extends AppLocalizations {
   String get mapCacheTitle => 'Almacenar el área del mapa en caché';
 
   @override
+  String get mapCacheTooManyTiles =>
+      'El área es demasiado grande. Selecciona un área más pequeña (máximo 1.000 teselas por descarga).';
+
+  @override
   String mapCachePrompt(int count, int minZoom, int maxZoom) {
     return '¿Descargar $count teselas para los niveles de zoom $minZoom–$maxZoom?\n\nEsto almacenará el área seleccionada en caché para su uso sin conexión.';
   }

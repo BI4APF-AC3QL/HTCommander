@@ -14,17 +14,28 @@ http://www.apache.org/licenses/LICENSE-2.0
 //
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'aprsis_client.dart';
 
 class DartIoAprsIsNetwork implements AprsIsNetwork {
-  DartIoAprsIsNetwork({this.connectTimeout = const Duration(seconds: 15)});
+  DartIoAprsIsNetwork({
+    this.connectTimeout = const Duration(seconds: 15),
+    this.writeTimeout = const Duration(seconds: 5),
+    this.maxPendingWriteBytes = 64 * 1024,
+  }) : assert(connectTimeout > Duration.zero),
+       assert(writeTimeout > Duration.zero),
+       assert(maxPendingWriteBytes > 0);
 
   final Duration connectTimeout;
+  final Duration writeTimeout;
+  final int maxPendingWriteBytes;
 
   Socket? _socket;
   StreamSubscription<List<int>>? _sub;
+  int _pendingWriteBytes = 0;
+  bool _closed = true;
   final StreamController<String> _incoming = StreamController<String>();
   final Completer<void> _done = Completer<void>();
 
@@ -39,6 +50,7 @@ class DartIoAprsIsNetwork implements AprsIsNetwork {
     final socket = await Socket.connect(host, port, timeout: connectTimeout);
     socket.setOption(SocketOption.tcpNoDelay, true);
     _socket = socket;
+    _closed = false;
     _sub = socket.listen(
       _onData,
       onError: _onDone,
@@ -55,28 +67,51 @@ class DartIoAprsIsNetwork implements AprsIsNetwork {
   }
 
   void _onDone(Object? error) {
+    _closed = true;
     if (!_done.isCompleted) _done.complete();
   }
 
   @override
-  void sendLine(String line) {
+  Future<bool> sendLine(String line) async {
     final socket = _socket;
-    if (socket == null) return;
-    socket.write('$line\r\n');
+    if (socket == null || _closed) return false;
+    final bytes = utf8.encode('$line\r\n');
+    if (_pendingWriteBytes + bytes.length > maxPendingWriteBytes) {
+      _failSocket(socket);
+      return false;
+    }
+    _pendingWriteBytes += bytes.length;
+    try {
+      socket.add(bytes);
+      await socket.flush().timeout(writeTimeout);
+      return !_closed;
+    } catch (_) {
+      _failSocket(socket);
+      return false;
+    } finally {
+      _pendingWriteBytes -= bytes.length;
+    }
+  }
+
+  void _failSocket(Socket socket) {
+    if (!identical(_socket, socket)) return;
+    _closed = true;
+    socket.destroy();
+    if (!_done.isCompleted) _done.complete();
   }
 
   @override
   Future<void> close() async {
-    await _sub?.cancel();
-    _sub = null;
-    try {
-      await _socket?.close();
-    } catch (_) {
-      // Ignore errors while closing.
-    }
-    _socket?.destroy();
+    _closed = true;
+    final socket = _socket;
     _socket = null;
-    if (!_incoming.isClosed) await _incoming.close();
+    final sub = _sub;
+    _sub = null;
+    // Destroy first so a pending stream cancellation cannot wait forever for
+    // a peer that has already abandoned the session.
+    socket?.destroy();
+    if (sub != null) unawaited(sub.cancel());
+    if (!_incoming.isClosed) unawaited(_incoming.close());
     if (!_done.isCompleted) _done.complete();
   }
 }

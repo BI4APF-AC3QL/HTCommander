@@ -2485,6 +2485,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get mapCacheTitle => '地図エリアをキャッシュ';
 
   @override
+  String get mapCacheTooManyTiles =>
+      '範囲が大きすぎます。小さい範囲を選択してください（1 回のダウンロードは最大 1,000 タイル）。';
+
+  @override
   String mapCachePrompt(int count, int minZoom, int maxZoom) {
     return 'ズームレベル $minZoom〜$maxZoom の $count 個のタイルをダウンロードしますか？\n\n選択したエリアがオフライン使用のためにキャッシュされます。';
   }

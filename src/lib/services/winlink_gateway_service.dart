@@ -87,6 +87,14 @@ class WinlinkGatewayService {
   /// DataBroker device id used for Winlink directory state.
   static const int deviceId = 0;
 
+  static const Duration _downloadConnectTimeout = Duration(seconds: 15);
+  static const Duration _downloadResponseTimeout = Duration(seconds: 30);
+  static const Duration _downloadIdleTimeout = Duration(seconds: 45);
+  static const int _maxManifestBytes = 1024 * 1024;
+  // The published packet gateway directory is small; allow generous room for
+  // future growth while avoiding an unbounded response in memory.
+  static const int _maxDirectoryDownloadBytes = 16 * 1024 * 1024;
+
   /// Hosted manifest (GitHub Pages).
   static const String manifestUrl =
       'https://ylianst.github.io/HTCommander/winlink/winlink_packet_manifest.json';
@@ -334,12 +342,26 @@ class WinlinkGatewayService {
   static Future<String> _getWith(SecurityContext? context, String url) async {
     final client = _clientFor(context);
     try {
-      final response = await client.get(Uri.parse(url));
+      final response = await client
+          .send(http.Request('GET', Uri.parse(url)))
+          .timeout(_downloadResponseTimeout);
       if (response.statusCode != 200) {
         throw http.ClientException(
             'Manifest download failed (${response.statusCode})');
       }
-      return response.body;
+      if ((response.contentLength ?? 0) > _maxManifestBytes) {
+        throw const FormatException('Winlink manifest exceeds 1 MiB');
+      }
+      final bytes = BytesBuilder(copy: false);
+      var received = 0;
+      await for (final chunk in response.stream.timeout(_downloadIdleTimeout)) {
+        received += chunk.length;
+        if (received > _maxManifestBytes) {
+          throw const FormatException('Winlink manifest exceeds 1 MiB');
+        }
+        bytes.add(chunk);
+      }
+      return utf8.decode(bytes.takeBytes());
     } finally {
       client.close();
     }
@@ -364,16 +386,24 @@ class WinlinkGatewayService {
     final client = _clientFor(context);
     try {
       final request = http.Request('GET', Uri.parse(url));
-      final response = await client.send(request);
+      final response = await client
+          .send(request)
+          .timeout(_downloadResponseTimeout);
       if (response.statusCode != 200) {
         throw http.ClientException('Download failed (${response.statusCode}) for $url');
       }
       final total = response.contentLength ?? 0;
+      if (total > _maxDirectoryDownloadBytes) {
+        throw const FormatException('Winlink directory exceeds 16 MiB');
+      }
       final builder = BytesBuilder(copy: false);
       int received = 0;
-      await for (final chunk in response.stream) {
-        builder.add(chunk);
+      await for (final chunk in response.stream.timeout(_downloadIdleTimeout)) {
         received += chunk.length;
+        if (received > _maxDirectoryDownloadBytes) {
+          throw const FormatException('Winlink directory exceeds 16 MiB');
+        }
+        builder.add(chunk);
         progress?.call(received, total);
       }
       return builder.toBytes();
@@ -382,6 +412,10 @@ class WinlinkGatewayService {
     }
   }
 
-  static http.Client _clientFor(SecurityContext? context) =>
-      context == null ? http.Client() : IOClient(HttpClient(context: context));
+  static http.Client _clientFor(SecurityContext? context) {
+    final ioClient = HttpClient(context: context)
+      ..connectionTimeout = _downloadConnectTimeout
+      ..idleTimeout = _downloadIdleTimeout;
+    return IOClient(ioClient);
+  }
 }

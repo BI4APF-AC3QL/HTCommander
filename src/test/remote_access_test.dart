@@ -250,6 +250,11 @@ void main() {
   }
 
   Uint8List mic() => Uint8List.fromList([0xf2, 1, 0, 125, 0, 0, 0, 0]);
+  test('mobile remote reports Chinese setup guidance', () {
+    final controls = RemoteRadioController(target: () => -1);
+    expect(controls.command(1, {'op': 'pttStart'}), '请先在 Windows 主机上连接电台。');
+  });
+
   test(
     'PTT requires both permissions and valid radio; ownership is exclusive',
     () {

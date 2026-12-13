@@ -22,9 +22,12 @@ limitations under the License.
 // https://aprs.fi/page/api for the API description.
 //
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+
+import '../utils/bounded_http_response.dart';
 
 /// A single APRS message returned by the aprs.fi `what=msg` query.
 class AprsFiMessage {
@@ -59,11 +62,7 @@ class AprsFiResult {
   final String? error;
   final List<AprsFiMessage> messages;
 
-  const AprsFiResult({
-    required this.ok,
-    this.error,
-    this.messages = const [],
-  });
+  const AprsFiResult({required this.ok, this.error, this.messages = const []});
 
   factory AprsFiResult.failure(String error) =>
       AprsFiResult(ok: false, error: error);
@@ -89,7 +88,9 @@ class AprsFiClient {
     final key = apiKey.trim();
     final dst = dstCallsign.trim();
     if (key.isEmpty) return AprsFiResult.failure('Missing API key');
-    if (dst.isEmpty) return AprsFiResult.failure('Missing destination callsign');
+    if (dst.isEmpty) {
+      return AprsFiResult.failure('Missing destination callsign');
+    }
 
     final uri = Uri.https('api.aprs.fi', '/api/get', {
       'what': 'msg',
@@ -100,13 +101,38 @@ class AprsFiClient {
 
     final ownsClient = client == null;
     final http.Client httpClient = client ?? http.Client();
+    final abort = Completer<void>();
+    void abortRequest() {
+      if (!abort.isCompleted) abort.complete();
+    }
+
     try {
+      final request = http.AbortableRequest(
+        'GET',
+        uri,
+        abortTrigger: abort.future,
+      )..headers['User-Agent'] = userAgent;
       final response = await httpClient
-          .get(uri, headers: {'User-Agent': userAgent}).timeout(timeout);
+          .send(request)
+          .timeout(
+            timeout,
+            onTimeout: () {
+              abortRequest();
+              throw TimeoutException('aprs.fi request timed out');
+            },
+          );
       if (response.statusCode != 200) {
+        abortRequest();
         return AprsFiResult.failure('HTTP ${response.statusCode}');
       }
-      return _parseResponse(response.body);
+      final bytes = await readBoundedHttpResponse(
+        response,
+        maxBytes: 4 * 1024 * 1024,
+        idleTimeout: timeout,
+        totalTimeout: timeout,
+        abortRequest: abortRequest,
+      );
+      return _parseResponse(utf8.decode(bytes));
     } catch (e) {
       return AprsFiResult.failure(e.toString());
     } finally {
@@ -141,15 +167,17 @@ class AprsFiClient {
         final message = entry['message']?.toString() ?? '';
         if (message.isEmpty) continue;
         final seconds = int.tryParse(entry['time']?.toString() ?? '') ?? 0;
-        messages.add(AprsFiMessage(
-          messageId: entry['messageid']?.toString() ?? '',
-          time: seconds > 0
-              ? DateTime.fromMillisecondsSinceEpoch(seconds * 1000)
-              : DateTime.now(),
-          srcCall: (entry['srccall']?.toString() ?? '').toUpperCase(),
-          dst: (entry['dst']?.toString() ?? '').toUpperCase(),
-          message: message,
-        ));
+        messages.add(
+          AprsFiMessage(
+            messageId: entry['messageid']?.toString() ?? '',
+            time: seconds > 0
+                ? DateTime.fromMillisecondsSinceEpoch(seconds * 1000)
+                : DateTime.now(),
+            srcCall: (entry['srccall']?.toString() ?? '').toUpperCase(),
+            dst: (entry['dst']?.toString() ?? '').toUpperCase(),
+            message: message,
+          ),
+        );
       }
     }
     return AprsFiResult(ok: true, messages: _dedupeKeepOldest(messages));

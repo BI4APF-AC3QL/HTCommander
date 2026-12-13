@@ -7,6 +7,9 @@ http://www.apache.org/licenses/LICENSE-2.0
 import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
 
+/// Hard ceiling for an explicit offline-area download.
+const int kMaxMapCacheTiles = 1000;
+
 /// Web stub: tile downloading is not supported on the web platform.
 int countTilesInBounds(LatLng sw, LatLng ne, int minZoom, int maxZoom) => 0;
 

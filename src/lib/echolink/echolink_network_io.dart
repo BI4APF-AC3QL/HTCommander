@@ -18,8 +18,8 @@ limitations under the License.
 // echolink_network_io.dart - dart:io implementation of EchoLinkNetwork.
 //
 // Binds the two EchoLink UDP ports (5198 audio / 5199 control) and performs the
-// short-lived TCP directory exchange (port 5200). Not exercised by unit tests
-// (real sockets); the client's logic is tested against a fake network.
+// short-lived TCP directory exchange (port 5200). UDP loopback smoke coverage
+// is in tools/udp_network_smoke_test.dart; client logic uses a fake network.
 //
 
 import 'dart:async';
@@ -43,9 +43,15 @@ class DartIoEchoLinkNetwork implements EchoLinkNetwork {
 
   /// Timeout for the directory TCP exchange.
   final Duration directoryTimeout;
+  final int audioBindPort;
+  final int controlBindPort;
+  final InternetAddress? bindAddress;
 
   DartIoEchoLinkNetwork({
     this.directoryTimeout = const Duration(seconds: 15),
+    this.audioBindPort = echoLinkAudioPort,
+    this.controlBindPort = echoLinkControlPort,
+    this.bindAddress,
   });
 
   @override
@@ -54,28 +60,53 @@ class DartIoEchoLinkNetwork implements EchoLinkNetwork {
   @override
   Stream<EchoLinkDatagram> get controlIn => _controlIn.stream;
 
+  int? get boundAudioPort => _audioSock?.port;
+  int? get boundControlPort => _controlSock?.port;
+
   @override
   Future<void> open() async {
-    final RawDatagramSocket audioSock =
-        await RawDatagramSocket.bind(InternetAddress.anyIPv4, echoLinkAudioPort);
-    final RawDatagramSocket controlSock = await RawDatagramSocket.bind(
-        InternetAddress.anyIPv4, echoLinkControlPort);
-    _audioSock = audioSock;
-    _controlSock = controlSock;
+    if (_audioSock != null && _controlSock != null) return;
+    RawDatagramSocket? audioSock;
+    RawDatagramSocket? controlSock;
+    final InternetAddress address = bindAddress ?? InternetAddress.anyIPv4;
+    try {
+      audioSock = await RawDatagramSocket.bind(
+          address, audioBindPort, reuseAddress: false);
+      controlSock = await RawDatagramSocket.bind(
+          address, controlBindPort, reuseAddress: false);
+    } catch (_) {
+      audioSock?.close();
+      controlSock?.close();
+      rethrow;
+    }
+    final RawDatagramSocket boundAudioSock = audioSock;
+    final RawDatagramSocket boundControlSock = controlSock;
+    _audioSock = boundAudioSock;
+    _controlSock = boundControlSock;
 
-    _audioSub =
-        audioSock.listen((RawSocketEvent e) => _onRead(audioSock, _audioIn, e));
-    _controlSub = controlSock
-        .listen((RawSocketEvent e) => _onRead(controlSock, _controlIn, e));
+    // Writable events are not needed by these receive-only sockets and can
+    // starve queued reads on some Windows runtimes.
+    boundAudioSock.writeEventsEnabled = false;
+    boundAudioSock.readEventsEnabled = true;
+    boundControlSock.writeEventsEnabled = false;
+    boundControlSock.readEventsEnabled = true;
+
+    _audioSub = boundAudioSock
+        .listen((RawSocketEvent e) => _onRead(boundAudioSock, _audioIn, e));
+    _controlSub = boundControlSock
+        .listen((RawSocketEvent e) => _onRead(boundControlSock, _controlIn, e));
   }
 
   void _onRead(RawDatagramSocket sock, StreamController<EchoLinkDatagram> out,
       RawSocketEvent e) {
     if (e != RawSocketEvent.read) return;
-    final Datagram? dg = sock.receive();
-    if (dg == null) return;
-    out.add(EchoLinkDatagram(
-        dg.address.address, dg.port, Uint8List.fromList(dg.data)));
+    while (true) {
+      final Datagram? dg = sock.receive();
+      if (dg == null) return;
+      if (out.isClosed) continue;
+      out.add(EchoLinkDatagram(
+          dg.address.address, dg.port, Uint8List.fromList(dg.data)));
+    }
   }
 
   @override
@@ -98,24 +129,39 @@ class DartIoEchoLinkNetwork implements EchoLinkNetwork {
       List<String> servers, Uint8List request,
       {int? maxBytes}) async {
     Object? lastError;
+    final byteLimit = maxBytes ?? 2 * 1024 * 1024;
     for (final String server in servers) {
       Socket? socket;
+      Timer? totalTimeout;
+      var timedOut = false;
       try {
         socket = await Socket.connect(server, directoryServerPort,
             timeout: directoryTimeout);
+        totalTimeout = Timer(directoryTimeout, () {
+          timedOut = true;
+          socket?.destroy();
+        });
         socket.add(request);
         await socket.flush();
 
         final BytesBuilder buf = BytesBuilder();
         await for (final List<int> chunk
             in socket.timeout(directoryTimeout)) {
+          if (buf.length + chunk.length > byteLimit) {
+            throw StateError(
+                'EchoLink directory response exceeds $byteLimit bytes');
+          }
           buf.add(chunk);
           if (maxBytes != null && buf.length >= maxBytes) break;
+        }
+        if (timedOut) {
+          throw TimeoutException('EchoLink directory exchange timed out');
         }
         return buf.toBytes();
       } catch (e) {
         lastError = e;
       } finally {
+        totalTimeout?.cancel();
         socket?.destroy();
       }
     }

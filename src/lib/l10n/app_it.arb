@@ -809,6 +809,7 @@
   "mapFilterLast12": "Ultime 12 ore",
   "mapFilterLast24": "Ultime 24 ore",
   "mapCacheTitle": "Memorizza area della mappa",
+  "mapCacheTooManyTiles": "Area troppo grande. Seleziona un'area più piccola (massimo 1.000 riquadri per download).",
   "mapCachePrompt": "Scaricare {count} tile per i livelli di zoom {minZoom}–{maxZoom}?\n\nQuesto memorizzerà l'area selezionata per l'uso offline.",
   "mapDownloadingTitle": "Download dei tile",
   "mapTilesProgress": "{done} / {total} tile",

@@ -2553,6 +2553,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String get mapCacheTitle => 'Kartenbereich zwischenspeichern';
 
   @override
+  String get mapCacheTooManyTiles =>
+      'Der Bereich ist zu groß. Wähle einen kleineren Bereich (maximal 1.000 Kacheln pro Download).';
+
+  @override
   String mapCachePrompt(int count, int minZoom, int maxZoom) {
     return '$count Kacheln für die Zoomstufen $minZoom–$maxZoom herunterladen?\n\nDadurch wird der ausgewählte Bereich für die Offline-Nutzung zwischengespeichert.';
   }

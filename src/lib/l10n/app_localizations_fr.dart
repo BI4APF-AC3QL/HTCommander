@@ -2544,6 +2544,10 @@ class AppLocalizationsFr extends AppLocalizations {
   String get mapCacheTitle => 'Mettre en cache la zone de carte';
 
   @override
+  String get mapCacheTooManyTiles =>
+      'La zone est trop grande. Sélectionnez une zone plus petite (1 000 tuiles maximum par téléchargement).';
+
+  @override
   String mapCachePrompt(int count, int minZoom, int maxZoom) {
     return 'Télécharger $count tuiles pour les niveaux de zoom $minZoom–$maxZoom ?\n\nCela mettra la zone sélectionnée en cache pour une utilisation hors ligne.';
   }

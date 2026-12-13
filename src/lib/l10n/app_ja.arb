@@ -817,6 +817,7 @@
   "mapFilterLast12": "過去 12 時間",
   "mapFilterLast24": "過去 24 時間",
   "mapCacheTitle": "地図エリアをキャッシュ",
+  "mapCacheTooManyTiles": "範囲が大きすぎます。小さい範囲を選択してください（1 回のダウンロードは最大 1,000 タイル）。",
   "mapCachePrompt": "ズームレベル {minZoom}〜{maxZoom} の {count} 個のタイルをダウンロードしますか？\n\n選択したエリアがオフライン使用のためにキャッシュされます。",
   "mapDownloadingTitle": "タイルをダウンロード中",
   "mapTilesProgress": "{done} / {total} タイル",

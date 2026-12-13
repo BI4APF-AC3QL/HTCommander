@@ -59,14 +59,14 @@ class RemoteRadioController {
       return null;
     }
     final id = target();
-    if (id <= 0) return 'Connect the radio on the Windows host first.';
+    if (id <= 0) return '请先在 Windows 主机上连接电台。';
     if (op == 'pttStart') {
       if (!_txAllowed) {
-        return 'Enable remote TX and Allow transmit on the host.';
+        return '请在主机启用远程发射，并开启“允许发射”。';
       }
-      if (_owner != null) return 'A remote transmitter already owns PTT.';
+      if (_owner != null) return '已有远程客户端正在占用 PTT。';
       if (DataBroker.getValue<bool>(id, 'AudioState', false) != true) {
-        return 'Enable the radio audio channel on Windows first.';
+        return '请先在 Windows 上启用电台音频通道。';
       }
       final status = DataBroker.getValueDynamic(id, 'HtStatus', null);
       final lock = DataBroker.getValueDynamic(id, 'LockState', null);
@@ -74,19 +74,19 @@ class RemoteRadioController {
           status['isPowerOn'] != true ||
           status['isInTx'] == true ||
           (lock is Map && lock['isLocked'] == true)) {
-        return 'Radio is busy or its status is not ready.';
+        return '电台正忙，或状态尚未就绪。';
       }
       final settings = DataBroker.getValueDynamic(id, 'Settings', null);
-      if (settings is! Map) return 'Radio settings are not ready.';
+      if (settings is! Map) return '电台设置尚未就绪。';
       if (settings['doubleChannel'] == 2 || settings['doubleChannel'] == 3) {
-        return 'Select a channel in VFO A on the mobile page before PTT.';
+        return '请先在手机页面选择 VFO A 信道，再按 PTT。';
       }
       final vfo = settings['doubleChannel'] == 2 ? 'channelB' : 'channelA';
       final channel = _channels(
         id,
       ).where((c) => c['channelId'] == settings[vfo]);
       if (channel.isEmpty || channel.first['txDisable'] != false) {
-        return 'Selected channel does not allow transmission.';
+        return '当前信道不允许发射。';
       }
       _owner = clientId;
       _txRadio = id;
@@ -97,13 +97,13 @@ class RemoteRadioController {
       _resetIdle();
       return null;
     }
-    if (_owner != null) return 'Release PTT before changing radio controls.';
+    if (_owner != null) return '请先松开 PTT，再调整电台控制。';
     switch (op) {
       case 'channel':
         final channel = message['value'];
         if (channel is! int ||
             !_channels(id).any((c) => c['channelId'] == channel)) {
-          return 'Unknown channel.';
+          return '未知信道。';
         }
         _dispatch(
           id,
@@ -114,16 +114,16 @@ class RemoteRadioController {
       case 'volume':
         final value = message['value'];
         if (value is! int || value < 0 || value > 15) {
-          return 'Volume must be 0–15.';
+          return '音量必须在 0–15 之间。';
         }
         _dispatch(id, 'SetVolumeLevel', value);
         return null;
       case 'scan':
-        if (message['value'] is! bool) return 'Invalid scan value.';
+        if (message['value'] is! bool) return '扫描参数无效。';
         _dispatch(id, 'Scan', message['value']);
         return null;
       default:
-        return 'Unsupported remote command.';
+        return '不支持此远程命令。';
     }
   }
 

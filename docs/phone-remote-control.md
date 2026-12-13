@@ -6,9 +6,9 @@ Windows 负责连接 N7500 蓝牙，手机通过浏览器连接 Windows 的网�
 
 1. 使用包含 `web_app` 的 Windows 测试 Release，完整解压并运行。连接 N7500，启用电台音频以便手机收听。
 2. 打开 设置 → 服务端/Servers → **手机远程操控设置 / Phone remote control settings**。
-3. 开启“网页服务”和“允许局域网 / VPN 远程访问”，端口默认 8080。配置至少 12 个字符的访问密码，也可生成随机密码；密码存入 Windows 的加密凭据存储。
+3. 开启“网页服务”和“允许局域网 / VPN 远程访问”，网页端口建议设为 `18080`。配置至少 12 个字符的访问密码，也可生成随机密码；密码存入 Windows 的加密凭据存储。
 4. 保存后服务重新监听，旧浏览器会话失效。若 Windows 防火墙提示，允许应用在你使用的网络中通信。该功能不会自动修改防火墙、路由器或 VPN 设置。
-5. 设置显示各网卡 IPv4 地址。电脑与手机同一 Wi-Fi 时，手机浏览器打开例如 `http://192.168.1.20:8080`，输入访问密码。
+5. 设置显示各网卡地址。电脑与手机同一 Wi-Fi 时，手机浏览器打开例如 `http://192.168.1.20:18080`；IPv6 可使用 `http://[电脑的局域网IPv6]:18080`，然后输入访问密码。
 
 手机轻量控制页提供：信道 A、扫描、电台音量、手机播放音量、收听、PTT。点击“完整界面”可使用地图/APRS和已有数据视图。远程模式下完整 Flutter 界面的任意原始写入、固件升级、修改电脑设置和数据发射被限制；电台控制请使用手机专用页。信道 A 切换会选中 VFO A，PTT 使用该 VFO。
 
@@ -16,29 +16,45 @@ Windows 负责连接 N7500 蓝牙，手机通过浏览器连接 Windows 的网�
 
 ## 外网方式一：VPN
 
-电脑和手机加入同一个 VPN，例如 Tailscale/WireGuard。开启远程服务后，用设置中显示的 VPN IPv4 地址访问 `http://VPN地址:8080`，即可控制与收听。先启动 VPN 再启用网页服务；新增网卡后请关闭并重新开启服务以刷新允许的地址。
+电脑和手机加入同一个 VPN，例如 Tailscale/WireGuard。开启远程服务后，用设置中显示的 VPN 地址访问 `http://VPN地址:18080`，即可控制与收听。先启动 VPN 再启用网页服务；新增网卡后请关闭并重新开启服务以刷新允许的地址。
 
 手机浏览器麦克风需要可信 HTTPS，即使 VPN 本身已加密，HTTP 页面也不能使用麦克风。Tailscale 用户可在启用 tailnet HTTPS 后使用 Serve：
 
 ```powershell
-tailscale serve --bg http://127.0.0.1:8080
+tailscale serve --bg http://127.0.0.1:18080
 ```
 
-使用该命令返回的 `https://电脑名.你的tailnet.ts.net` 地址，在 HTCommander“外网 HTTPS 地址”中填入同一完整 origin 并保存。Serve 应保留浏览器访问的 Host，并支持 WebSocket；若代理改写 Host，请按下节配置保留。服务在 tailnet 内使用，不需要向公共互联网开放 8080。本文没有自动安装或配置 VPN。
+使用该命令返回的 `https://电脑名.你的tailnet.ts.net` 地址，在 HTCommander“外网 HTTPS 地址”中填入同一完整 origin 并保存。Serve 应保留浏览器访问的 Host，并支持 WebSocket；若代理改写 Host，请按下节配置保留。服务在 tailnet 内使用，不需要向公共互联网开放 18080。本文没有自动安装或配置 VPN。
 
 ## 外网方式二：HTTPS 反向代理
 
-用已有域名和可信证书，将 HTTPS/WSS 转发到电脑的 `http://127.0.0.1:8080`。HTCommander“外网 HTTPS 地址”填写如 `https://radio.example.com`，自定义外部端口填写如 `https://radio.example.com:8443`；只填写 origin，不含路径、用户名、参数。
+用已有域名和可信证书，将 HTTPS/WSS 转发到电脑的 `http://127.0.0.1:18080`。HTCommander“外网 HTTPS 地址”填写如 `https://radio.example.com`，自定义外部端口填写如 `https://radio.example.com:8443`；只填写 origin，不含路径、用户名、参数。
 
 Caddy 示例（运行在同一电脑；替换域名）：
 
 ```caddyfile
 radio.example.com {
-    reverse_proxy 127.0.0.1:8080 {
+    reverse_proxy 127.0.0.1:18080 {
         header_up Host radio.example.com
     }
 }
 ```
+
+如果 Windows 的 HTTP.sys 或其他系统服务占用了 TCP 80，可在 Caddy 全局选项中增加 `auto_https disable_redirects`，避免 Caddy 为 HTTP→HTTPS 跳转额外监听 80；公网 TCP 443 和证书验证仍须按所用挑战方式可达。全局选项需放在站点块之前，例如：
+
+```caddyfile
+{
+    auto_https disable_redirects
+}
+
+radio.example.com {
+    reverse_proxy 127.0.0.1:18080 {
+        header_up Host radio.example.com
+    }
+}
+```
+
+仓库提供的 HTTPS Gateway 已默认关闭该跳转监听，并在启动前检查后端登录页。
 
 Caddy 自动处理 WebSocket 升级。域名需正确解析到可达入口，证书与入口网络需由你的代理配置满足；没有公网入站条件时用 VPN，或你已有的 HTTPS 隧道。代理必须保留匹配配置的 Host，不要改写 Origin；HTCommander会拒绝不匹配的 Host/Origin。代理路径应位于根路径 `/`，不要只代理一个子目录。
 

@@ -79,8 +79,8 @@ class WinlinkGatewayRelay {
       final timeout = Duration(milliseconds: timeoutMs);
       try {
         _socket = useTls
-            ? await SecureSocket.connect(server, port).timeout(timeout)
-            : await Socket.connect(server, port).timeout(timeout);
+            ? await SecureSocket.connect(server, port, timeout: timeout)
+            : await Socket.connect(server, port, timeout: timeout);
       } on TimeoutException {
         _broker.logError('[BBS/$_deviceId/Relay] Connection timed out');
         _cleanupTcp();

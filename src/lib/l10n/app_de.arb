@@ -817,6 +817,7 @@
   "mapFilterLast12": "Letzte 12 Stunden",
   "mapFilterLast24": "Letzte 24 Stunden",
   "mapCacheTitle": "Kartenbereich zwischenspeichern",
+  "mapCacheTooManyTiles": "Der Bereich ist zu groß. Wähle einen kleineren Bereich (maximal 1.000 Kacheln pro Download).",
   "mapCachePrompt": "{count} Kacheln für die Zoomstufen {minZoom}–{maxZoom} herunterladen?\n\nDadurch wird der ausgewählte Bereich für die Offline-Nutzung zwischengespeichert.",
   "mapDownloadingTitle": "Kacheln werden heruntergeladen",
   "mapTilesProgress": "{done} / {total} Kacheln",

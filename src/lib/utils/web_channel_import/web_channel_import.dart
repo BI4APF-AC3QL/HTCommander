@@ -12,9 +12,13 @@ http://www.apache.org/licenses/LICENSE-2.0
 /// [WebChannelImportResult].
 library;
 
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:http/http.dart' as http;
 
 import '../../radio/radio_models.dart';
+import '../bounded_http_response.dart';
 import 'web_channel_site_parser.dart';
 
 /// Why a web-channel import did not produce a channel (or that it succeeded).
@@ -41,8 +45,7 @@ class WebChannelImportResult {
 
   const WebChannelImportResult(this.status, {this.channel, this.siteName});
 
-  bool get isSuccess =>
-      status == WebChannelImportStatus.ok && channel != null;
+  bool get isSuccess => status == WebChannelImportStatus.ok && channel != null;
 }
 
 class WebChannelImport {
@@ -54,6 +57,7 @@ class WebChannelImport {
       'Mozilla/5.0 (compatible; HTCommander/1.0; +https://github.com/)';
 
   static const Duration _timeout = Duration(seconds: 20);
+  static const int _maxPageBytes = 4 * 1024 * 1024;
 
   /// Returns true when [url] is a well-formed http(s) URL handled by one of the
   /// registered site parsers.
@@ -72,22 +76,54 @@ class WebChannelImport {
 
     final uri = Uri.parse(url.trim());
     String body;
+    final client = http.Client();
+    final abort = Completer<void>();
+    void abortRequest() {
+      if (!abort.isCompleted) abort.complete();
+    }
+
     try {
-      final response = await http
-          .get(uri, headers: const {'User-Agent': _userAgent})
-          .timeout(_timeout);
-      if (response.statusCode != 200 || response.body.isEmpty) {
+      final request = http.AbortableRequest(
+        'GET',
+        uri,
+        abortTrigger: abort.future,
+      )..headers['User-Agent'] = _userAgent;
+      final response = await client
+          .send(request)
+          .timeout(
+            _timeout,
+            onTimeout: () {
+              abortRequest();
+              throw TimeoutException('Channel page request timed out');
+            },
+          );
+      if (response.statusCode != 200) {
         return WebChannelImportResult(
           WebChannelImportStatus.fetchFailed,
           siteName: parser.siteName,
         );
       }
-      body = response.body;
+      final bytes = await readBoundedHttpResponse(
+        response,
+        maxBytes: _maxPageBytes,
+        idleTimeout: _timeout,
+        totalTimeout: _timeout,
+        abortRequest: abortRequest,
+      );
+      if (bytes.isEmpty) {
+        return WebChannelImportResult(
+          WebChannelImportStatus.fetchFailed,
+          siteName: parser.siteName,
+        );
+      }
+      body = utf8.decode(bytes, allowMalformed: true);
     } catch (_) {
       return WebChannelImportResult(
         WebChannelImportStatus.fetchFailed,
         siteName: parser.siteName,
       );
+    } finally {
+      client.close();
     }
 
     RadioChannelInfo? channel;

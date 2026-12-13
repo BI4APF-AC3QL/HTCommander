@@ -209,6 +209,12 @@ enum CallsignUpdateResult {
 /// On desktop and mobile they are stored under the application support
 /// directory; the web platform is unsupported (no persistent file system).
 class CallsignLookupService {
+  static const Duration _downloadConnectTimeout = Duration(seconds: 15);
+  static const Duration _downloadResponseTimeout = Duration(seconds: 30);
+  static const Duration _downloadIdleTimeout = Duration(seconds: 45);
+  static const int _maxManifestBytes = 1024 * 1024;
+  static const int _maxDatabaseDownloadBytes = 256 * 1024 * 1024;
+
   CallsignLookupService._();
 
   /// The shared instance.
@@ -531,13 +537,28 @@ class CallsignLookupService {
   static Future<String> _getWith(SecurityContext? context, String url) async {
     final client = _clientFor(context);
     try {
-      final response = await client.get(Uri.parse(url));
+      final request = http.Request('GET', Uri.parse(url));
+      final response = await client
+          .send(request)
+          .timeout(_downloadResponseTimeout);
       if (response.statusCode != 200) {
         throw http.ClientException(
           'Manifest download failed (${response.statusCode})',
         );
       }
-      return response.body;
+      if ((response.contentLength ?? 0) > _maxManifestBytes) {
+        throw const FormatException('Manifest response exceeds 1 MiB');
+      }
+      final bytes = BytesBuilder(copy: false);
+      var received = 0;
+      await for (final chunk in response.stream.timeout(_downloadIdleTimeout)) {
+        received += chunk.length;
+        if (received > _maxManifestBytes) {
+          throw const FormatException('Manifest response exceeds 1 MiB');
+        }
+        bytes.add(chunk);
+      }
+      return utf8.decode(bytes.takeBytes());
     } finally {
       client.close();
     }
@@ -823,18 +844,30 @@ class CallsignLookupService {
     final client = _clientFor(context);
     try {
       final request = http.Request('GET', Uri.parse(url));
-      final response = await client.send(request);
+      final response = await client
+          .send(request)
+          .timeout(_downloadResponseTimeout);
       if (response.statusCode != 200) {
         throw http.ClientException(
           'Download failed (${response.statusCode}) for $url',
         );
       }
       final total = response.contentLength ?? 0;
+      if (total > _maxDatabaseDownloadBytes) {
+        throw const FormatException(
+          'Callsign database download exceeds 256 MiB',
+        );
+      }
       final builder = BytesBuilder(copy: false);
       int received = 0;
-      await for (final chunk in response.stream) {
-        builder.add(chunk);
+      await for (final chunk in response.stream.timeout(_downloadIdleTimeout)) {
         received += chunk.length;
+        if (received > _maxDatabaseDownloadBytes) {
+          throw const FormatException(
+            'Callsign database download exceeds 256 MiB',
+          );
+        }
+        builder.add(chunk);
         progress?.call(received, total);
       }
       return builder.toBytes();
@@ -844,8 +877,12 @@ class CallsignLookupService {
   }
 
   /// A client bound to [context], or the plain default client when null.
-  static http.Client _clientFor(SecurityContext? context) =>
-      context == null ? http.Client() : IOClient(HttpClient(context: context));
+  static http.Client _clientFor(SecurityContext? context) {
+    final ioClient = HttpClient(context: context)
+      ..connectionTimeout = _downloadConnectTimeout
+      ..idleTimeout = _downloadIdleTimeout;
+    return IOClient(ioClient);
+  }
 
   /// Fallback context trusting the bundled Mozilla CA roots (see
   /// [bundledCaRootsContext]).

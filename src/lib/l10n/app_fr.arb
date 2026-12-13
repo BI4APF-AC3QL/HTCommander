@@ -817,6 +817,7 @@
   "mapFilterLast12": "12 dernières heures",
   "mapFilterLast24": "24 dernières heures",
   "mapCacheTitle": "Mettre en cache la zone de carte",
+  "mapCacheTooManyTiles": "La zone est trop grande. Sélectionnez une zone plus petite (1 000 tuiles maximum par téléchargement).",
   "mapCachePrompt": "Télécharger {count} tuiles pour les niveaux de zoom {minZoom}–{maxZoom} ?\n\nCela mettra la zone sélectionnée en cache pour une utilisation hors ligne.",
   "mapDownloadingTitle": "Téléchargement des tuiles",
   "mapTilesProgress": "{done} / {total} tuiles",
