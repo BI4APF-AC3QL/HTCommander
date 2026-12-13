@@ -39,7 +39,7 @@ function open(){if(!pageActive)return;clearTimeout(retry);const current=new WebS
  current.onmessage=event=>{if(socket!==current)return;if(typeof event.data!=='string'){playAudio(event.data);return;}
   if(event.data.startsWith('remote:')){const msg=JSON.parse(event.data.slice(7));if(msg.clientId!==undefined)clientId=msg.clientId;if(msg.error){notice(msg.error);stopPtt();}if(msg.state){state=msg.state;render();}}
  };
- current.onclose=async()=>{clearTimeout(openTimeout);clearTimeout(stable);stable=null;if(socket!==current)return;socket=null;stopPtt();state={};render();failed++;const delay=Math.min(30000,1000*Math.pow(2,Math.min(failed-1,5)));$('connection').textContent='连接中断，'+Math.ceil(delay/1000)+' 秒后重试（第'+failed+'次）';if(failed>=3){try{const r=await fetch('/remote.html',{cache:'no-store'});if(r.redirected){location.href='/login';return;}}catch(_){}}if(pageActive)retry=setTimeout(open,delay);};
+ current.onclose=async event=>{clearTimeout(openTimeout);clearTimeout(stable);stable=null;if(socket!==current)return;socket=null;stopPtt();state={};render();failed++;const delay=Math.min(30000,1000*Math.pow(2,Math.min(failed-1,5)));const detail=event&&event.code?'（代码 '+event.code+(event.reason?'：'+event.reason:'')+'）':'';$('connection').textContent='连接中断'+detail+'，'+Math.ceil(delay/1000)+' 秒后重试（第'+failed+'次）';if(failed>=3){try{const r=await fetch('/remote.html',{cache:'no-store'});if(r.redirected){location.href='/login';return;}}catch(_){}}if(pageActive)retry=setTimeout(open,delay);};
  current.onerror=()=>current.close();
 }
 function render(){
