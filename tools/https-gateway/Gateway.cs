@@ -26,6 +26,7 @@ class Gateway : Form {
     readonly string root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "HTCommander-Gateway-Data");
     TextBox log = new TextBox(); Label status = new Label(); Button start = new Button(); Button stop = new Button();
     Process child; bool closing; int healthCheckInFlight; string healthReport="尚未执行检查。";
+    DateTime dnsCheckedAt=DateTime.MinValue; string dnsReport="尚未查询域名 DNS。";
     readonly System.Windows.Forms.Timer healthTimer = new System.Windows.Forms.Timer { Interval=5000 };
     NumericUpDown port = new NumericUpDown { Minimum=1024,Maximum=65535,Value=18080,Width=85 };
     static string Hash(string path) { using(var s=File.OpenRead(path)) using(var h=SHA256.Create()) return BitConverter.ToString(h.ComputeHash(s)).Replace("-", "").ToLowerInvariant(); }
@@ -49,6 +50,17 @@ class Gateway : Form {
             finally { pending.AsyncWaitHandle.Close(); }
         }
     }
+    static string CheckIpv6Dns(string hostname) {
+        try {
+            IPAddress[] addresses=Dns.GetHostAddresses(hostname);
+            foreach(IPAddress address in addresses)
+                if(address.AddressFamily==AddressFamily.InterNetworkV6 && !address.IsIPv6LinkLocal)
+                    return "DNS 已解析到 IPv6 地址（AAAA）。";
+            return "DNS 未解析到 IPv6（AAAA）记录。IPv6-only 网络的手机无法通过此域名找到电脑；请在域名 DNS 中添加指向当前公网 IPv6 的 AAAA 记录。";
+        } catch(Exception ex) {
+            return "本机 DNS 查询失败："+ex.Message;
+        }
+    }
     void CheckHealth() {
         Process snapshot=child;
         if(snapshot==null || snapshot.HasExited) {
@@ -58,13 +70,19 @@ class Gateway : Form {
         }
         if(Interlocked.CompareExchange(ref healthCheckInFlight,1,0)!=0) return;
         int backendPort=(int)port.Value;
+        string hostname=Domain;
         ThreadPool.QueueUserWorkItem(_=> {
             bool backend=ProbeTcp(backendPort);
             bool https=ProbeTcp(443);
-            string report;
-            if(!backend) report="Gateway 进程运行中，但 HTCommander 后端 127.0.0.1:"+backendPort+" 不可达。请在电脑启动 HTCommander 并开启网页服务。";
-            else if(!https) report="HTCommander 后端可达，但本机 TCP 443 未监听。请检查 Gateway 日志、443 端口占用及证书启动信息。";
-            else report="HTCommander 后端与本机 TCP 443 均可达；公网 IPv6/手机链路仍需外网实测。";
+            string dns;
+            if(DateTime.UtcNow-dnsCheckedAt>TimeSpan.FromSeconds(30)) {
+                dns=CheckIpv6Dns(hostname);
+                dnsReport=dns;
+                dnsCheckedAt=DateTime.UtcNow;
+            } else dns=dnsReport;
+            string report="后端："+(backend?"可达":"不可达（请启动 HTCommander 网页服务，端口 "+backendPort+"）")+
+                " HTTPS："+(https?"本机 443 已监听":"本机 443 未监听（检查 Gateway 日志、端口占用和证书）")+
+                " DNS："+dns+" 公网入站和手机链路仍需外网实测。";
             try { BeginInvoke((Action)(()=> {
                 if(!closing && Object.ReferenceEquals(child,snapshot)) { healthReport=report; status.Text=report; }
                 Interlocked.Exchange(ref healthCheckInFlight,0);
