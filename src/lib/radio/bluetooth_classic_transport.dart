@@ -118,7 +118,7 @@ class BluetoothClassicTransport implements RadioTransport {
   Future<bool> connect(DiscoveredDevice device) async {
     if (_state == TransportState.connected ||
         _state == TransportState.connecting) {
-      _logInfo('Connect ignored for ${device.id}; state=${_state.name}');
+      _logInfo('忽略设备 ${device.id} 的连接请求；当前状态=${_state.name}');
       return false;
     }
 
@@ -140,7 +140,7 @@ class BluetoothClassicTransport implements RadioTransport {
                 _startupBytes += data.length;
               } else {
                 _logError(
-                  'Startup receive buffer overflow; reconnect required',
+                  '启动阶段接收缓冲区溢出，需要重新连接',
                 );
                 unawaited(disconnect());
               }
@@ -205,7 +205,7 @@ class BluetoothClassicTransport implements RadioTransport {
     // Never silently overwrite protocol commands when the link is congested.
     if (_queuedWrites >= 256) {
       _logError(
-        'Control write queue full; command rejected (${data.length} bytes)',
+        '控制写入队列已满，已拒绝命令（${data.length} 字节）',
       );
       return Future<bool>.value(false);
     }
@@ -223,7 +223,7 @@ class BluetoothClassicTransport implements RadioTransport {
           await BluetoothClassicMacOS.instance.send(address, bytes),
         );
       } catch (e) {
-        _logError('Control write failed for $address: $e');
+        _logError('向设备 $address 写入控制数据失败：$e');
         result.complete(false);
       } finally {
         _queuedWrites--;
