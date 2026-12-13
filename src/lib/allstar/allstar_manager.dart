@@ -180,7 +180,7 @@ class AllStarManager {
       if (!shouldEnable) {
         if (_client != null || _opened) {
           await _closeClient();
-          _broker.logInfo('[AllStar] Disabled (account not authorized)');
+      _broker.logInfo('[AllStar] 账号未授权，功能已停用');
         }
         _publishAvailable(false);
         return;
@@ -643,7 +643,7 @@ class AllStarManager {
       _player.start();
       _playerReady = true;
     } catch (e) {
-      _broker.logError('[AllStar] PCM player init failed: $e');
+      _broker.logError('[AllStar] PCM 播放器初始化失败：$e');
     }
   }
 

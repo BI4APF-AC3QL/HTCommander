@@ -617,7 +617,7 @@ class EchoLinkManager {
     );
     if (text.isNotEmpty && text != _lastStationInfo) {
       _lastStationInfo = text;
-      _broker.logInfo('[EchoLink] Channel info:\n$text');
+      _broker.logInfo('[EchoLink] 频道信息：\n$text');
     }
   }
 
