@@ -62,6 +62,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node test/remote_mobile_page_test.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dart ..\tools\udp_network_smoke_test.dart
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build Windows and hosted web UI
         working-directory: src
