@@ -53,10 +53,24 @@ class Gateway : Form {
     static string CheckIpv6Dns(string hostname) {
         try {
             IPAddress[] addresses=Dns.GetHostAddresses(hostname);
-            foreach(IPAddress address in addresses)
-                if(address.AddressFamily==AddressFamily.InterNetworkV6 && !address.IsIPv6LinkLocal)
-                    return "DNS 已解析到 IPv6 地址（AAAA）。";
-            return "DNS 未解析到 IPv6（AAAA）记录。IPv6-only 网络的手机无法通过此域名找到电脑；请在域名 DNS 中添加指向当前公网 IPv6 的 AAAA 记录。";
+            bool ipv4=false;
+            foreach(IPAddress address in addresses) {
+                if(address.AddressFamily==AddressFamily.InterNetworkV6) {
+                    byte[] bytes=address.GetAddressBytes();
+                    bool globalUnicast=(bytes[0]&0xe0)==0x20;
+                    if(globalUnicast && !IPAddress.IsLoopback(address))
+                        return "DNS 已解析到可用的 IPv6 地址（AAAA）。";
+                } else if(address.AddressFamily==AddressFamily.InterNetwork) {
+                    ipv4=true;
+                }
+            }
+            return ipv4
+                ? "DNS 只有 IPv4 地址，没有 IPv6（AAAA）记录。IPv6-only 网络的手机无法通过此域名找到电脑；请添加指向当前公网 IPv6 的 AAAA 记录。"
+                : "DNS 未解析到可用的 IPv6（AAAA）记录。IPv6-only 网络的手机无法通过此域名找到电脑；请添加指向当前公网 IPv6 的 AAAA 记录。";
+        } catch(SocketException ex) {
+            if(ex.SocketErrorCode==SocketError.HostNotFound || ex.SocketErrorCode==SocketError.NoData)
+                return "域名未解析到任何 IPv4/IPv6 地址。IPv6-only 网络的手机无法连接；请添加指向当前公网 IPv6 的 AAAA 记录。";
+            return "本机 DNS 查询失败："+ex.Message;
         } catch(Exception ex) {
             return "本机 DNS 查询失败："+ex.Message;
         }
