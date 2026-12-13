@@ -31,6 +31,9 @@ import 'echolink_qso.dart';
 import 'echolink_network.dart';
 
 class DartIoEchoLinkNetwork implements EchoLinkNetwork {
+  /// Hard ceiling for a single directory response, even when a caller omits
+  /// [maxBytes]. Directory listings should never need more than this.
+  static const int maxDirectoryResponseBytes = 1024 * 1024;
   RawDatagramSocket? _audioSock;
   RawDatagramSocket? _controlSock;
   StreamSubscription<RawSocketEvent>? _audioSub;
@@ -44,9 +47,7 @@ class DartIoEchoLinkNetwork implements EchoLinkNetwork {
   /// Timeout for the directory TCP exchange.
   final Duration directoryTimeout;
 
-  DartIoEchoLinkNetwork({
-    this.directoryTimeout = const Duration(seconds: 15),
-  });
+  DartIoEchoLinkNetwork({this.directoryTimeout = const Duration(seconds: 15)});
 
   @override
   Stream<EchoLinkDatagram> get audioIn => _audioIn.stream;
@@ -56,26 +57,40 @@ class DartIoEchoLinkNetwork implements EchoLinkNetwork {
 
   @override
   Future<void> open() async {
-    final RawDatagramSocket audioSock =
-        await RawDatagramSocket.bind(InternetAddress.anyIPv4, echoLinkAudioPort);
+    final RawDatagramSocket audioSock = await RawDatagramSocket.bind(
+      InternetAddress.anyIPv4,
+      echoLinkAudioPort,
+    );
     final RawDatagramSocket controlSock = await RawDatagramSocket.bind(
-        InternetAddress.anyIPv4, echoLinkControlPort);
+      InternetAddress.anyIPv4,
+      echoLinkControlPort,
+    );
     _audioSock = audioSock;
     _controlSock = controlSock;
 
-    _audioSub =
-        audioSock.listen((RawSocketEvent e) => _onRead(audioSock, _audioIn, e));
-    _controlSub = controlSock
-        .listen((RawSocketEvent e) => _onRead(controlSock, _controlIn, e));
+    _audioSub = audioSock.listen(
+      (RawSocketEvent e) => _onRead(audioSock, _audioIn, e),
+    );
+    _controlSub = controlSock.listen(
+      (RawSocketEvent e) => _onRead(controlSock, _controlIn, e),
+    );
   }
 
-  void _onRead(RawDatagramSocket sock, StreamController<EchoLinkDatagram> out,
-      RawSocketEvent e) {
+  void _onRead(
+    RawDatagramSocket sock,
+    StreamController<EchoLinkDatagram> out,
+    RawSocketEvent e,
+  ) {
     if (e != RawSocketEvent.read) return;
     final Datagram? dg = sock.receive();
     if (dg == null) return;
-    out.add(EchoLinkDatagram(
-        dg.address.address, dg.port, Uint8List.fromList(dg.data)));
+    out.add(
+      EchoLinkDatagram(
+        dg.address.address,
+        dg.port,
+        Uint8List.fromList(dg.data),
+      ),
+    );
   }
 
   @override
@@ -95,22 +110,35 @@ class DartIoEchoLinkNetwork implements EchoLinkNetwork {
 
   @override
   Future<Uint8List> directoryExchange(
-      List<String> servers, Uint8List request,
-      {int? maxBytes}) async {
+    List<String> servers,
+    Uint8List request, {
+    int? maxBytes,
+  }) async {
     Object? lastError;
     for (final String server in servers) {
       Socket? socket;
       try {
-        socket = await Socket.connect(server, directoryServerPort,
-            timeout: directoryTimeout);
+        socket = await Socket.connect(
+          server,
+          directoryServerPort,
+          timeout: directoryTimeout,
+        );
         socket.add(request);
         await socket.flush();
 
         final BytesBuilder buf = BytesBuilder();
-        await for (final List<int> chunk
-            in socket.timeout(directoryTimeout)) {
-          buf.add(chunk);
-          if (maxBytes != null && buf.length >= maxBytes) break;
+        final int responseLimit = maxBytes == null
+            ? maxDirectoryResponseBytes
+            : (maxBytes < maxDirectoryResponseBytes
+                  ? maxBytes
+                  : maxDirectoryResponseBytes);
+        await for (final List<int> chunk in socket.timeout(directoryTimeout)) {
+          final int remaining = responseLimit - buf.length;
+          if (remaining <= 0) break;
+          buf.add(
+            chunk.length <= remaining ? chunk : chunk.sublist(0, remaining),
+          );
+          if (buf.length >= responseLimit) break;
         }
         return buf.toBytes();
       } catch (e) {

@@ -996,6 +996,9 @@ class BleRadioTransport implements RadioTransport {
   int _rxTraceCount = 0;
   int _txTraceCount = 0;
   bool _usingReferenceWebProfile = false;
+  Future<void> _bleSendTail = Future<void>.value();
+  int _bleQueuedWrites = 0;
+  int _bleConnectionGeneration = 0;
 
   BleRadioTransport({this.webFastMode = false});
 
@@ -1248,6 +1251,7 @@ class BleRadioTransport implements RadioTransport {
     }
 
     _state = TransportState.connecting;
+    _bleConnectionGeneration++;
     _stateController.add(_state);
 
     _logInfo(
@@ -1446,6 +1450,7 @@ class BleRadioTransport implements RadioTransport {
   void _handleDisconnect() {
     if (_state == TransportState.disconnected) return;
 
+    _bleConnectionGeneration++;
     _state = TransportState.disconnected;
     _connectedDevice = null;
     _txCharacteristic = null;
@@ -1458,6 +1463,7 @@ class BleRadioTransport implements RadioTransport {
   Future<void> disconnect() async {
     if (_state == TransportState.disconnected) return;
 
+    _bleConnectionGeneration++;
     _state = TransportState.disconnecting;
     _stateController.add(_state);
 
@@ -1493,16 +1499,44 @@ class BleRadioTransport implements RadioTransport {
   }
 
   @override
-  Future<bool> send(Uint8List data) async {
+  Future<bool> send(Uint8List data) {
     if (_state != TransportState.connected || _txCharacteristic == null) {
-      return false;
+      return Future<bool>.value(false);
     }
 
+    if (_bleQueuedWrites >= 256) {
+      _logError('BLE 发送队列已满，已拒绝本条命令。');
+      return Future<bool>.value(false);
+    }
+    final int generation = _bleConnectionGeneration;
+    final Uint8List bytes = Uint8List.fromList(data);
+    final Completer<bool> result = Completer<bool>();
+    _bleQueuedWrites++;
+    _bleSendTail = _bleSendTail.then((_) async {
+      try {
+        if (generation != _bleConnectionGeneration ||
+            _state != TransportState.connected) {
+          result.complete(false);
+          return;
+        }
+        result.complete(await _sendNow(bytes));
+      } catch (e) {
+        _logError('BLE 写入失败：$e');
+        result.complete(false);
+      } finally {
+        _bleQueuedWrites--;
+      }
+    });
+    return result.future;
+  }
+
+  Future<bool> _sendNow(Uint8List data) async {
     try {
       final primary = _txCharacteristic!;
       await primary.write(
         data.toList(),
         withoutResponse: primary.properties.writeWithoutResponse,
+        timeout: 8,
       );
       await _readAssistAfterTx();
 
@@ -1524,6 +1558,7 @@ class BleRadioTransport implements RadioTransport {
           await alt.write(
             data.toList(),
             withoutResponse: alt.properties.writeWithoutResponse,
+            timeout: 8,
           );
         } catch (_) {
           // Ignore bootstrap mirror failures; primary write already succeeded.
@@ -1541,6 +1576,7 @@ class BleRadioTransport implements RadioTransport {
           await fallback.write(
             data.toList(),
             withoutResponse: fallback.properties.writeWithoutResponse,
+            timeout: 8,
           );
           await _readAssistAfterTx();
           final oldPrimary = _txCharacteristic;

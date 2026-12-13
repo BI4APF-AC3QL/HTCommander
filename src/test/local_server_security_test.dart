@@ -6,6 +6,7 @@ import 'package:htcommander/services/data_broker.dart';
 import 'package:htcommander/services/host_bridge.dart';
 import 'package:htcommander/services/web/web_server_io.dart';
 import 'package:htcommander/services/agwpe/agwpe_frame.dart';
+import 'package:htcommander/services/agwpe/agwpe_server_io.dart';
 
 void main() {
   test('sensitive settings cannot cross the browser bridge', () {
@@ -31,6 +32,30 @@ void main() {
     expect(AgwpeFrame.tryParse(Uint8List(10)), isNull);
     final valid = AgwpeFrame(data: Uint8List.fromList([1, 2, 3])).toBytes();
     expect(AgwpeFrame.tryParse(valid)!.frame.data, [1, 2, 3]);
+  });
+  test('AGWPE bounds slow-client monitoring queue', () async {
+    final server = AgwpeServer(0, maxPendingWriteBytes: 1);
+    final connected = Completer<int>();
+    server.onClientConnected = (id) {
+      server.setClientMonitoring(id, true);
+      connected.complete(id);
+    };
+    Socket? client;
+    try {
+      expect(await server.start(), isTrue);
+      client = await Socket.connect(
+        InternetAddress.loopbackIPv4,
+        server.boundPort,
+      );
+      await connected.future.timeout(const Duration(seconds: 3));
+      server.broadcastMonitorFrame(
+        AgwpeFrame(data: Uint8List.fromList([1, 2, 3])),
+      );
+      expect(server.droppedMonitoringFrameCount, 1);
+    } finally {
+      client?.destroy();
+      server.dispose();
+    }
   });
   test('local web bridge requires session and same origin', () async {
     final dir = await Directory.systemTemp.createTemp('htc-web-test-');

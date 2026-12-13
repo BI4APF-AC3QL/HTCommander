@@ -50,12 +50,17 @@ class MqttClientFacade {
     String? username,
     String? password,
     String? clientId,
-  })  : _username = (username != null && username.isNotEmpty) ? username : null,
-        _password = (password != null && password.isNotEmpty) ? password : null,
-        _clientId = (clientId != null && clientId.isNotEmpty)
-            ? clientId
-            : 'htcommander_${DateTime.now().millisecondsSinceEpoch}',
-        _endpoint = _parseUrl(url);
+    this.connectTimeout = const Duration(seconds: 12),
+  }) : _username = (username != null && username.isNotEmpty) ? username : null,
+       _password = (password != null && password.isNotEmpty) ? password : null,
+       _clientId = (clientId != null && clientId.isNotEmpty)
+           ? clientId
+           : 'htcommander_${DateTime.now().millisecondsSinceEpoch}',
+       _endpoint = _parseUrl(url);
+
+  /// Deadline for the initial TCP/TLS + MQTT CONNACK handshake. Reconnection
+  /// after a healthy session is still handled by the MQTT client's backoff.
+  final Duration connectTimeout;
 
   final _BrokerEndpoint _endpoint;
   final String? _username;
@@ -108,7 +113,14 @@ class MqttClientFacade {
     _client = client;
 
     try {
-      await client.connect(_username, _password);
+      await client.connect(_username, _password).timeout(connectTimeout);
+    } on TimeoutException {
+      client.disconnect();
+      if (identical(_client, client)) _client = null;
+      return MqttConnectResult(
+        ok: false,
+        error: '连接 MQTT 服务器超时（${connectTimeout.inSeconds} 秒）',
+      );
     } on Exception catch (e) {
       client.disconnect();
       _client = null;
@@ -135,8 +147,9 @@ class MqttClientFacade {
     for (final event in events) {
       final message = event.payload;
       if (message is! MqttPublishMessage) continue;
-      final payload =
-          MqttPublishPayload.bytesToStringAsString(message.payload.message);
+      final payload = MqttPublishPayload.bytesToStringAsString(
+        message.payload.message,
+      );
       handler(event.topic, payload);
     }
   }
@@ -210,7 +223,8 @@ class MqttClientFacade {
       return const MqttConnectResult(ok: false, error: 'Invalid broker URL');
     }
 
-    final clientId = 'htcommander_test_${DateTime.now().millisecondsSinceEpoch}';
+    final clientId =
+        'htcommander_test_${DateTime.now().millisecondsSinceEpoch}';
     final client = MqttServerClient.withPort(
       endpoint.host,
       clientId,
