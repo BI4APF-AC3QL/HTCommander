@@ -1073,7 +1073,7 @@ class BleRadioTransport implements RadioTransport {
         }
       });
     } catch (e) {
-      debugPrint('BleRadioTransport: Error starting scan: $e');
+      debugPrint('蓝牙传输：启动扫描失败：$e');
     }
   }
 
@@ -1114,7 +1114,7 @@ class BleRadioTransport implements RadioTransport {
       await rx.setNotifyValue(true, timeout: 3);
       _notifyRetryTimer?.cancel();
       _logInfo(
-        'Web notify recovery succeeded; using notifications/indications.',
+        'Web 蓝牙通知已恢复，正在使用通知/指示接收数据。',
       );
     } catch (_) {
       // Keep retry timer running while connected.
@@ -1175,7 +1175,7 @@ class BleRadioTransport implements RadioTransport {
 
     if (candidates.isEmpty) {
       _logInfo(
-        'No readable characteristic available; polling fallback unavailable.',
+        '没有可读取的特征值，无法启用轮询接收备用方式。',
       );
       return;
     }
@@ -1203,7 +1203,7 @@ class BleRadioTransport implements RadioTransport {
           if (_rxTraceCount < 12) {
             _rxTraceCount++;
             _logInfo(
-              'RX poll[$_rxTraceCount] from $key: ${data.length} byte(s): '
+              '接收轮询[$_rxTraceCount] 来源 $key：${data.length} 字节：'
               '${_hexPreview(data)}',
             );
           }
@@ -1219,7 +1219,7 @@ class BleRadioTransport implements RadioTransport {
         .map((c) => c.uuid.toString().toLowerCase())
         .join(', ');
     _logInfo(
-      'Started RX polling fallback at ${pollIntervalMs}ms interval on: $uuids',
+      '已启用接收轮询备用方式，间隔 ${pollIntervalMs} 毫秒，特征值：$uuids',
     );
   }
 
@@ -1255,7 +1255,7 @@ class BleRadioTransport implements RadioTransport {
     _stateController.add(_state);
 
     _logInfo(
-      'Connecting to "${device.name}" (id=${device.id}, type=${device.type.name})...',
+      '正在连接“${device.name}”（设备 ID=${device.id}，类型=${device.type.name}）…',
     );
 
     try {
@@ -1263,23 +1263,23 @@ class BleRadioTransport implements RadioTransport {
 
       // Listen for connection state changes
       _connectionSubscription = _bleDevice!.connectionState.listen((state) {
-        _logInfo('Connection state: ${state.name}');
+        _logInfo('连接状态：${state.name}');
         if (state == BluetoothConnectionState.disconnected) {
           _handleDisconnect();
         }
       });
 
       // Connect to the device
-      _logInfo('Opening GATT connection (timeout 15s)...');
+      _logInfo('正在建立 GATT 连接（超时 15 秒）…');
       await _bleDevice!.connect(
         timeout: const Duration(seconds: 15),
         autoConnect: false,
       );
-      _logInfo('GATT connected, discovering services...');
+      _logInfo('GATT 已连接，正在发现服务…');
 
       // Discover services
       final services = await _bleDevice!.discoverServices();
-      _logInfo('Discovered ${services.length} service(s).');
+      _logInfo('已发现 ${services.length} 个服务。');
 
       // Find the UART service and characteristics
       bool foundService = false;
@@ -1287,8 +1287,7 @@ class BleRadioTransport implements RadioTransport {
       for (final service in services) {
         final serviceUuid = service.uuid.toString().toLowerCase();
         _logInfo(
-          'Service $serviceUuid with ${service.characteristics.length} '
-          'characteristic(s).',
+          '服务 $serviceUuid，含 ${service.characteristics.length} 个特征值。',
         );
 
         if (serviceUuid == _nordicUartServiceUuid.toLowerCase() ||
@@ -1299,12 +1298,10 @@ class BleRadioTransport implements RadioTransport {
           for (final char in service.characteristics) {
             final charUuid = char.uuid.toString().toLowerCase();
             _logInfo(
-              '  char $charUuid '
-              '(write=${char.properties.write}, '
-              'writeNoResp=${char.properties.writeWithoutResponse}, '
-              'read=${char.properties.read}, '
-              'notify=${char.properties.notify}, '
-              'indicate=${char.properties.indicate})',
+              '  特征值 $charUuid '
+              '（可写=${char.properties.write}，无响应写入=${char.properties.writeWithoutResponse}，'
+              '可读=${char.properties.read}，通知=${char.properties.notify}，'
+              '指示=${char.properties.indicate}）',
             );
 
             if (charUuid == _nordicUartTxCharUuid.toLowerCase() ||
@@ -1336,8 +1333,7 @@ class BleRadioTransport implements RadioTransport {
       // If no UART service found, try to find any suitable characteristics
       if (!foundService) {
         _logInfo(
-          'No Nordic UART / SPP service found; scanning all services for '
-          'usable characteristics...',
+          '未发现 Nordic UART / SPP 服务，正在扫描全部服务以查找可用特征值…',
         );
         for (final service in services) {
           for (final char in service.characteristics) {
@@ -1360,16 +1356,15 @@ class BleRadioTransport implements RadioTransport {
 
       if (_txCharacteristic == null) {
         _logError(
-          'No writable characteristic found; cannot use this device as a '
-          'radio transport.',
+          '未发现可写特征值，无法将此设备用作电台传输通道。',
         );
         await disconnect();
         return false;
       }
       _logInfo(
-        'Using TX ${_txCharacteristic!.uuid.toString().toLowerCase()}'
-        '${_altTxCharacteristic != null ? ', ALT-TX ${_altTxCharacteristic!.uuid.toString().toLowerCase()}' : ''}'
-        '${_rxCharacteristic != null ? ', RX ${_rxCharacteristic!.uuid.toString().toLowerCase()}' : ' (no RX/notify characteristic)'}.',
+        '使用发送特征值 ${_txCharacteristic!.uuid.toString().toLowerCase()}'
+        '${_altTxCharacteristic != null ? '，备用发送特征值 ${_altTxCharacteristic!.uuid.toString().toLowerCase()}' : ''}'
+        '${_rxCharacteristic != null ? '，接收特征值 ${_rxCharacteristic!.uuid.toString().toLowerCase()}' : '（无接收/通知特征值）'}。',
       );
 
       _usingReferenceWebProfile =
@@ -1382,8 +1377,7 @@ class BleRadioTransport implements RadioTransport {
               _btRadioIndicateCharUuid.toLowerCase();
       if (_usingReferenceWebProfile) {
         _logInfo(
-          'Web reference profile active: TX=$_btRadioWriteCharUuid '
-          'RX=$_btRadioIndicateCharUuid',
+          '已启用 Web 参考配置：发送=$_btRadioWriteCharUuid，接收=$_btRadioIndicateCharUuid',
         );
       }
 
@@ -1400,14 +1394,13 @@ class BleRadioTransport implements RadioTransport {
             true,
             timeout: kIsWeb ? 3 : 15,
           );
-          _logInfo('RX notifications/indications enabled.');
+          _logInfo('已启用接收通知/指示。');
         } catch (e) {
           if (kIsWeb) {
             // Web Bluetooth can time out on setNotifyValue for some
             // indicate-only radios even though the link is otherwise usable.
             _logInfo(
-              'RX notify setup timed out on web; continuing with '
-              'read-poll fallback. Error: $e',
+              'Web 蓝牙接收通知设置超时，将改用读取轮询。错误：$e',
             );
             if (webFastMode) {
               // In fast mode, avoid background BLE operations that delay user commands.
@@ -1430,17 +1423,17 @@ class BleRadioTransport implements RadioTransport {
       _state = TransportState.connected;
       _stateController.add(_state);
 
-      _logInfo('Connected to ${device.name}');
+      _logInfo('已连接到 ${device.name}');
       return true;
     } catch (e, stack) {
       // Surface the error type as well as the message: on the web, GATT
       // failures such as "NetworkError: Unsupported device" come back as
       // opaque strings, so the runtime type helps narrow down the cause.
       _logError(
-        'Error connecting to "${device.name}" (id=${device.id}): '
-        '$e (type: ${e.runtimeType})',
+        '连接“${device.name}”（设备 ID=${device.id}）失败：'
+        '$e（异常类型：${e.runtimeType}）',
       );
-      debugPrint('BleRadioTransport: connect stack trace:\n$stack');
+      debugPrint('蓝牙传输：连接堆栈：\n$stack');
       _state = TransportState.disconnected;
       _stateController.add(_state);
       return false;
@@ -1485,7 +1478,7 @@ class BleRadioTransport implements RadioTransport {
     try {
       await _bleDevice?.disconnect();
     } catch (e) {
-      debugPrint('BleRadioTransport: Error disconnecting: $e');
+      debugPrint('蓝牙传输：断开连接失败：$e');
     }
 
     _bleDevice = null;
@@ -1551,8 +1544,8 @@ class BleRadioTransport implements RadioTransport {
           if (_txTraceCount < 20) {
             _txTraceCount++;
             _logInfo(
-              'TX[$_txTraceCount] mirror -> ${alt.uuid.toString().toLowerCase()} '
-              '${data.length} byte(s): ${_hexPreview(data)}',
+              '发送[$_txTraceCount] 镜像写入 → ${alt.uuid.toString().toLowerCase()} '
+              '${data.length} 字节：${_hexPreview(data)}',
             );
           }
           await alt.write(
@@ -1570,8 +1563,8 @@ class BleRadioTransport implements RadioTransport {
       if (fallback != null) {
         try {
           _logInfo(
-            'Primary TX write failed (${_txCharacteristic!.uuid.toString().toLowerCase()}); '
-            'retrying on ALT-TX ${fallback.uuid.toString().toLowerCase()}.',
+            '主发送特征值写入失败（${_txCharacteristic!.uuid.toString().toLowerCase()}）；'
+            '正在改用备用发送特征值 ${fallback.uuid.toString().toLowerCase()}。',
           );
           await fallback.write(
             data.toList(),
@@ -1585,12 +1578,12 @@ class BleRadioTransport implements RadioTransport {
           return true;
         } catch (e2) {
           debugPrint(
-            'BleRadioTransport: Error sending data (primary: $e1, alt: $e2)',
+            '蓝牙传输：主、备用特征值均写入失败（主：$e1；备用：$e2）',
           );
           return false;
         }
       }
-      debugPrint('BleRadioTransport: Error sending data: $e1');
+      debugPrint('蓝牙传输：发送数据失败：$e1');
       return false;
     }
   }
@@ -1602,7 +1595,7 @@ class BleRadioTransport implements RadioTransport {
     try {
       return await _bleDevice!.requestMtu(mtu);
     } catch (e) {
-      debugPrint('BleRadioTransport: Error requesting MTU: $e');
+      debugPrint('蓝牙传输：请求 MTU 失败：$e');
       return 20;
     }
   }
