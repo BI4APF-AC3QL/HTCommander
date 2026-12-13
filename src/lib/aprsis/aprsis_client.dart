@@ -26,8 +26,9 @@ abstract class AprsIsNetwork {
   /// Opens a TCP connection to [host]:[port]. Completes when connected.
   Future<void> connect(String host, int port);
 
-  /// Sends a single protocol line. The implementation appends CR/LF.
-  void sendLine(String line);
+  /// Sends one protocol line and reports whether the local socket flush passed.
+  /// This is not a remote-server delivery acknowledgement.
+  Future<bool> sendLine(String line);
 
   /// Decoded text received from the server. Chunks are not guaranteed to be
   /// aligned to line boundaries; [AprsIsClient] reassembles complete lines.
@@ -140,7 +141,9 @@ class AprsIsClient {
       },
       cancelOnError: true,
     );
-    network.sendLine(buildLoginLine());
+    if (!await network.sendLine(buildLoginLine())) {
+      throw StateError('APRS-IS login write failed');
+    }
     _loginTimer = Timer(loginTimeout, () {
       if (_state != AprsIsConnectionState.loggingIn) return;
       onDiagnostic?.call(
@@ -158,19 +161,30 @@ class AprsIsClient {
   }
 
   /// Sends a raw TNC2 packet line to APRS-IS. No-op on a receive-only login.
-  bool sendPacketLine(String tnc2Line) {
+  Future<bool> sendPacketLine(String tnc2Line) async {
     if (!canTransmit) return false;
     if (_state != AprsIsConnectionState.connected) return false;
-    network.sendLine(tnc2Line);
-    return true;
+    final sent = await network.sendLine(tnc2Line);
+    if (!sent) {
+      onDiagnostic?.call('[APRS-IS] Packet write failed; reconnecting.');
+    }
+    return sent;
   }
 
   /// Updates the server-side filter live via a `#filter` command. Passing an
   /// empty [filter] resets the port to its default (messages addressed to us).
   /// Allowed on receive-only logins since filters only affect inbound traffic.
-  void sendFilterCommand(String filter) {
-    if (_state != AprsIsConnectionState.connected) return;
-    network.sendLine(filter.isEmpty ? '#filter default' : '#filter $filter');
+  Future<bool> sendFilterCommand(String filter) async {
+    if (_state != AprsIsConnectionState.connected) return false;
+    final sent = await network.sendLine(
+      filter.isEmpty ? '#filter default' : '#filter $filter',
+    );
+    if (!sent) {
+      onDiagnostic?.call(
+        '[APRS-IS] Filter command write failed; reconnecting.',
+      );
+    }
+    return sent;
   }
 
   Future<void> close() async {

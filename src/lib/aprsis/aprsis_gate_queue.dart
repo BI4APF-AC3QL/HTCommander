@@ -25,6 +25,24 @@ class AprsIsGateQueue {
   int get length => _entries.length;
   bool get isEmpty => _entries.isEmpty;
 
+  PendingAprsIsGateLine? takeNext(DateTime now) {
+    prune(now);
+    return _entries.isEmpty ? null : _entries.removeAt(0);
+  }
+
+  /// Restores a failed send at the front to preserve receive order. If new
+  /// frames filled the queue while the write was pending, the newest is evicted.
+  bool putBackFirst(PendingAprsIsGateLine entry, DateTime now) {
+    prune(now);
+    var evictedNewest = false;
+    if (_entries.length >= maxEntries) {
+      _entries.removeLast();
+      evictedNewest = true;
+    }
+    _entries.insert(0, entry);
+    return evictedNewest;
+  }
+
   /// Removes expired entries and returns the number removed.
   int prune(DateTime now) {
     final before = _entries.length;

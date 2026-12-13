@@ -16,12 +16,14 @@ limitations under the License.
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:htcommander/aprs/aprs_packet.dart';
 import 'package:htcommander/aprsis/aprsfi_client.dart';
 import 'package:htcommander/aprsis/aprsis_client.dart';
 import 'package:htcommander/aprsis/aprsis_gate_queue.dart';
+import 'package:htcommander/aprsis/aprsis_network_io.dart';
 import 'package:htcommander/aprsis/tnc2_codec.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -33,6 +35,7 @@ class _FakeAprsIsNetwork implements AprsIsNetwork {
   final Completer<void> _done = Completer<void>();
   final List<String> sent = [];
   bool connected = false;
+  bool acceptWrites = true;
 
   void serverSend(String text) => _incoming.add(text);
 
@@ -42,7 +45,11 @@ class _FakeAprsIsNetwork implements AprsIsNetwork {
   }
 
   @override
-  void sendLine(String line) => sent.add(line);
+  Future<bool> sendLine(String line) async {
+    if (!connected || !acceptWrites) return false;
+    sent.add(line);
+    return true;
+  }
 
   @override
   Stream<String> get incoming => _incoming.stream;
@@ -67,6 +74,59 @@ AprsPacket _parseTnc2(String line) {
 }
 
 void main() {
+  group('DartIoAprsIsNetwork', () {
+    test('reports a line after the local socket flush completes', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final accepted = Completer<Socket>();
+      final serverSubscription = server.listen(accepted.complete);
+      final network = DartIoAprsIsNetwork();
+      Socket? peer;
+      try {
+        await network.connect('127.0.0.1', server.port);
+        peer = await accepted.future.timeout(const Duration(seconds: 2));
+        final receivedLine = peer
+            .cast<List<int>>()
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())
+            .first;
+
+        expect(await network.sendLine('N0CALL>APRS:test'), isTrue);
+        expect(
+          await receivedLine.timeout(const Duration(seconds: 2)),
+          'N0CALL>APRS:test',
+        );
+      } finally {
+        await network.close();
+        peer?.destroy();
+        await serverSubscription.cancel();
+        await server.close();
+      }
+    });
+
+    test(
+      'rejects writes over the pending byte limit and closes the stream',
+      () async {
+        final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        final accepted = Completer<Socket>();
+        final serverSubscription = server.listen(accepted.complete);
+        final network = DartIoAprsIsNetwork(maxPendingWriteBytes: 2);
+        Socket? peer;
+        try {
+          await network.connect('127.0.0.1', server.port);
+          peer = await accepted.future.timeout(const Duration(seconds: 2));
+
+          expect(await network.sendLine('X'), isFalse);
+          await network.done.timeout(const Duration(seconds: 2));
+        } finally {
+          await network.close();
+          peer?.destroy();
+          await serverSubscription.cancel();
+          await server.close();
+        }
+      },
+    );
+  });
+
   group('AprsIsGateQueue', () {
     test('expires stale RF packets and preserves receive order', () {
       final queue = AprsIsGateQueue(
@@ -91,6 +151,21 @@ void main() {
       expect(queue.add('two', now), isFalse);
       expect(queue.add('three', now), isTrue);
       expect(queue.takeAll(now).map((entry) => entry.line), ['two', 'three']);
+    });
+
+    test('restores a failed write before newer packets', () {
+      final queue = AprsIsGateQueue(maxEntries: 2);
+      final now = DateTime.utc(2026, 12, 13);
+      queue.add('first', now);
+      final failed = queue.takeNext(now)!;
+      queue.add('second', now);
+      queue.add('third', now);
+
+      expect(queue.putBackFirst(failed, now), isTrue);
+      expect(queue.takeAll(now).map((entry) => entry.line), [
+        'first',
+        'second',
+      ]);
     });
   });
 
@@ -269,8 +344,10 @@ void main() {
       expect(client.isVerified, isTrue);
       expect(client.state, AprsIsConnectionState.connected);
       expect(client.canTransmit, isTrue);
-      client.sendPacketLine('K7VZT-5>APRS:test');
+      expect(await client.sendPacketLine('K7VZT-5>APRS:test'), isTrue);
       expect(net.sent.last, 'K7VZT-5>APRS:test');
+      net.acceptWrites = false;
+      expect(await client.sendPacketLine('K7VZT-5>APRS:failed'), isFalse);
       await client.close();
     });
 
@@ -291,7 +368,7 @@ void main() {
       expect(client.state, AprsIsConnectionState.connected);
       expect(client.isVerified, isFalse);
       expect(client.canTransmit, isFalse);
-      client.sendPacketLine('K7VZT>APRS:must-not-send');
+      expect(await client.sendPacketLine('K7VZT>APRS:must-not-send'), isFalse);
       expect(net.sent, [client.buildLoginLine()]);
       await client.close();
     });
@@ -369,7 +446,7 @@ void main() {
       );
       await client.open('example.com', 14580);
       net.sent.clear();
-      client.sendPacketLine('K7VZT>APRS:test');
+      expect(await client.sendPacketLine('K7VZT>APRS:test'), isFalse);
       expect(net.sent, isEmpty);
     });
   });

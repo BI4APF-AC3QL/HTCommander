@@ -107,6 +107,7 @@ class AprsIsManager {
   /// Recent RF packets received during a short APRS-IS reconnect window.
   /// Entries are flushed only after the server verifies the login.
   final AprsIsGateQueue _pendingGateUp = AprsIsGateQueue();
+  bool _flushingGateUp = false;
 
   /// Append-only on-disk store that lets internet APRS history survive restarts.
   final AprsIsHistoryStore _history = AprsIsHistoryStore();
@@ -707,7 +708,7 @@ class AprsIsManager {
       store: false,
     );
     if (verified) {
-      _flushPendingGateUp();
+      unawaited(_flushPendingGateUp());
     } else if (!_pendingGateUp.isEmpty) {
       final dropped = _pendingGateUp.length;
       _pendingGateUp.clear();
@@ -717,19 +718,51 @@ class AprsIsManager {
     }
   }
 
-  void _flushPendingGateUp() {
-    final client = _client;
-    if (client == null || !client.canTransmit || !client.isVerified) return;
-    final now = DateTime.now();
-    final expired = _pendingGateUp.prune(now);
-    final pending = _pendingGateUp.takeAll(now);
+  Future<void> _flushPendingGateUp() async {
+    if (_flushingGateUp) return;
+    _flushingGateUp = true;
     var sent = 0;
-    for (final entry in pending) {
-      if (client.sendPacketLine(entry.line)) sent++;
+    var expired = 0;
+    try {
+      while (_readEnabled()) {
+        final client = _client;
+        if (client == null || !client.canTransmit || !client.isVerified) break;
+        final now = DateTime.now();
+        expired += _pendingGateUp.prune(now);
+        final entry = _pendingGateUp.takeNext(now);
+        if (entry == null) break;
+
+        final accepted = await client.sendPacketLine(entry.line);
+        // A settings change while the socket write was pending invalidates
+        // this line; _closeClient has already cleared the rest of the queue.
+        if (!identical(_client, client) || !_readEnabled()) break;
+        if (accepted) {
+          sent++;
+          continue;
+        }
+
+        if (DateTime.now().difference(entry.queuedAt) <=
+            _pendingGateUp.maxAge) {
+          final evictedNewest = _pendingGateUp.putBackFirst(
+            entry,
+            DateTime.now(),
+          );
+          if (evictedNewest) {
+            _broker.logInfo(
+              '[APRS-IS] Reconnect queue full; newest RF packet was discarded.',
+            );
+          }
+        } else {
+          expired++;
+        }
+        break;
+      }
+    } finally {
+      _flushingGateUp = false;
     }
     if (sent > 0 || expired > 0) {
       _broker.logInfo(
-        '[APRS-IS] Reconnect queue: sent $sent, expired $expired RF packet(s).',
+        '[APRS-IS] Reconnect queue: locally flushed $sent, expired $expired RF packet(s).',
       );
     }
   }
@@ -840,8 +873,15 @@ class AprsIsManager {
     // APRS message ACK format: ":<addressee padded to 9>:ack<seqId>".
     final paddedAddr = senderCallsign.padRight(9);
     final tnc2Line = '$localCallsign>APRS,TCPIP*::$paddedAddr:ack$seqId';
-    client.sendPacketLine(tnc2Line);
-    _broker.logInfo('[APRS-IS] Sent ack$seqId to $senderCallsign');
+    unawaited(
+      client.sendPacketLine(tnc2Line).then((accepted) {
+        _broker.logInfo(
+          accepted
+              ? '[APRS-IS] ACK write accepted for $senderCallsign'
+              : '[APRS-IS] ACK write failed for $senderCallsign',
+        );
+      }),
+    );
   }
 
   void _maybeGateToRf(AprsPacket aprs) {
@@ -914,15 +954,13 @@ class AprsIsManager {
     final line = AprsIsClient.buildGateUpLine(aprs, igateCall);
     if (line == null) return;
 
-    final client = _client;
-    if (client != null && client.sendPacketLine(line)) return;
-
     final evicted = _pendingGateUp.add(line, DateTime.now());
     if (evicted) {
       _broker.logInfo(
         '[APRS-IS] Reconnect queue full; oldest RF packet was discarded.',
       );
     }
+    unawaited(_flushPendingGateUp());
   }
 
   void _recordHeard(AprsPacket aprs) {
@@ -1003,7 +1041,7 @@ class AprsIsManager {
     final client = _client;
     if (client == null) return;
     if (client.state != AprsIsConnectionState.connected) return;
-    client.sendFilterCommand(_readFilter());
+    unawaited(client.sendFilterCommand(_readFilter()));
   }
 
   /// Great-circle distance in km (equirectangular approximation, accurate at
