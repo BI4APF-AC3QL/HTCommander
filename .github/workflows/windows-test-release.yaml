@@ -2,7 +2,7 @@ name: Windows test release
 
 on:
   push:
-    branches: [main, 'improve/**', 'feature/portable-phone-remote-suite']
+    branches: [main, 'improve/**', 'feature/portable-phone-remote-suite', 'rework/**']
     paths:
       - 'src/**'
       - 'tools/https-gateway/**'
