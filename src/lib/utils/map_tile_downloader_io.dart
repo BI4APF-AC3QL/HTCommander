@@ -15,6 +15,7 @@ import 'package:latlong2/latlong.dart';
 
 import 'map_tile_provider_io.dart';
 import 'map_source.dart';
+import 'bounded_http_response.dart';
 
 /// Hard ceiling for an explicit offline-area download.
 const int kMaxMapCacheTiles = 1000;
@@ -146,18 +147,19 @@ Future<Uint8List?> _downloadTile(
           );
       if (response.statusCode != 200) {
         await response.stream.listen((_) {}).cancel();
+        abortRequest();
         final retryable =
             response.statusCode == 408 ||
             response.statusCode == 429 ||
             response.statusCode >= 500;
         if (!retryable || attempt + 1 >= attempts) return null;
       } else {
-        final bytes = await response.stream.toBytes().timeout(
-          timeout,
-          onTimeout: () {
-            abortRequest();
-            throw TimeoutException('Map tile response timed out');
-          },
+        final bytes = await readBoundedHttpResponse(
+          response,
+          maxBytes: 4 * 1024 * 1024,
+          idleTimeout: timeout,
+          totalTimeout: timeout,
+          abortRequest: abortRequest,
         );
         return bytes.isEmpty ? null : bytes;
       }

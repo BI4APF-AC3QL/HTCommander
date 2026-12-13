@@ -13,6 +13,7 @@ import 'package:http/http.dart' as http;
 
 import '../models/aircraft.dart';
 import '../services/data_broker_client.dart';
+import '../utils/bounded_http_response.dart';
 
 /// Data Broker handler that polls a Dump1090 endpoint for airplane data.
 ///
@@ -110,21 +111,49 @@ class AirplaneHandler {
   /// request before issuing the next one.
   Future<void> _pollLoop(String url) async {
     final uri = Uri.parse(url);
+    var retryDelay = const Duration(seconds: 1);
 
     while (_polling && !_disposed && _currentUrl == url) {
       final client = _httpClient;
       if (client == null) break;
+      final abort = Completer<void>();
+      void abortRequest() {
+        if (!abort.isCompleted) abort.complete();
+      }
+
+      var succeeded = false;
 
       try {
+        final request = http.AbortableRequest(
+          'GET',
+          uri,
+          abortTrigger: abort.future,
+        );
         final response = await client
-            .get(uri)
-            .timeout(const Duration(seconds: 10));
+            .send(request)
+            .timeout(
+              const Duration(seconds: 10),
+              onTimeout: () {
+                abortRequest();
+                throw TimeoutException('Aircraft request timed out');
+              },
+            );
 
         // Bail out if the settings changed while the request was in flight.
-        if (!_polling || _disposed || _currentUrl != url) break;
+        if (!_polling || _disposed || _currentUrl != url) {
+          abortRequest();
+          break;
+        }
 
         if (response.statusCode >= 200 && response.statusCode < 300) {
-          final decoded = jsonDecode(response.body);
+          final bytes = await readBoundedHttpResponse(
+            response,
+            maxBytes: 16 * 1024 * 1024,
+            idleTimeout: const Duration(seconds: 10),
+            totalTimeout: const Duration(seconds: 20),
+            abortRequest: abortRequest,
+          );
+          final decoded = jsonDecode(utf8.decode(bytes));
           if (decoded is Map && decoded['aircraft'] is List) {
             final aircraft = (decoded['aircraft'] as List)
                 .whereType<Map>()
@@ -136,14 +165,26 @@ class AirplaneHandler {
               data: aircraft,
               store: false,
             );
+            succeeded = true;
           }
+        } else {
+          abortRequest();
         }
       } catch (_) {
-        // Ignore poll errors (network, timeout, bad JSON) and retry.
+        // Back off on a failed server so an offline receiver does not cause a
+        // one-second HTTP retry loop.
       }
 
       if (!_polling || _disposed || _currentUrl != url) break;
-      await Future.delayed(const Duration(seconds: 1));
+      final delay = succeeded ? const Duration(seconds: 1) : retryDelay;
+      if (succeeded) {
+        retryDelay = const Duration(seconds: 1);
+      } else {
+        retryDelay = Duration(
+          seconds: (retryDelay.inSeconds * 2).clamp(1, 60).toInt(),
+        );
+      }
+      await Future.delayed(delay);
     }
   }
 

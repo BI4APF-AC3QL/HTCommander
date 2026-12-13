@@ -13,6 +13,8 @@ import 'package:flutter/painting.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
+
+import 'bounded_http_response.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../services/data_broker.dart';
@@ -226,14 +228,15 @@ class CachedMapTileProvider extends TileProvider {
             );
         if (response.statusCode != 200) {
           await response.stream.listen((_) {}).cancel();
+          abortRequest();
           throw _TileHttpException(response.statusCode);
         }
-        return await response.stream.toBytes().timeout(
-          _tileRequestTimeout,
-          onTimeout: () {
-            abortRequest();
-            throw TimeoutException('Tile response timed out');
-          },
+        return await readBoundedHttpResponse(
+          response,
+          maxBytes: 4 * 1024 * 1024,
+          idleTimeout: _tileRequestTimeout,
+          totalTimeout: _tileRequestTimeout,
+          abortRequest: abortRequest,
         );
       } on _TileHttpException catch (e) {
         final transient =

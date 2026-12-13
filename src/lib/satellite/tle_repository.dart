@@ -5,6 +5,7 @@ http://www.apache.org/licenses/LICENSE-2.0
 */
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -12,6 +13,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import '../utils/bounded_http_response.dart';
 import 'satellite_models.dart';
 
 /// Loads and refreshes amateur-satellite orbital elements (TLEs).
@@ -75,13 +77,31 @@ class TleRepository {
     http.Client? client;
     try {
       client = http.Client();
+      final abort = Completer<void>();
+      void abortRequest() {
+        if (!abort.isCompleted) abort.complete();
+      }
+
       final response = await client
-          .get(Uri.parse(_celestrakUrl))
-          .timeout(const Duration(seconds: 20));
+          .send(
+            http.AbortableRequest(
+              'GET',
+              Uri.parse(_celestrakUrl),
+              abortTrigger: abort.future,
+            ),
+          )
+          .timeout(
+            const Duration(seconds: 20),
+            onTimeout: () {
+              abortRequest();
+              throw TimeoutException('TLE request timed out');
+            },
+          );
 
       // Any non-2xx (301 redirect, 403 block, 404, 5xx) must not be retried in
       // a loop; log and keep the existing data. See CelesTrak usage policy.
       if (response.statusCode < 200 || response.statusCode >= 300) {
+        abortRequest();
         debugPrint(
           'TleRepository: refresh got HTTP ${response.statusCode}; '
           'keeping cached TLEs.',
@@ -89,7 +109,15 @@ class TleRepository {
         return false;
       }
 
-      final body = response.body;
+      final body = utf8.decode(
+        await readBoundedHttpResponse(
+          response,
+          maxBytes: 4 * 1024 * 1024,
+          idleTimeout: const Duration(seconds: 20),
+          totalTimeout: const Duration(seconds: 30),
+          abortRequest: abortRequest,
+        ),
+      );
       final parsed = SatelliteTle.parseThreeLine(body);
       if (parsed.isEmpty) {
         debugPrint('TleRepository: refresh returned no valid TLEs.');

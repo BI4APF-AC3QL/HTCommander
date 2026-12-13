@@ -15,6 +15,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'satellite_models.dart';
 import '../utils/num_parsing.dart';
+import '../utils/bounded_http_response.dart';
 
 /// Loads and refreshes the FM transponder catalog for amateur satellites.
 ///
@@ -110,11 +111,29 @@ class TransponderRepository {
     http.Client? client;
     try {
       client = http.Client();
+      final abort = Completer<void>();
+      void abortRequest() {
+        if (!abort.isCompleted) abort.complete();
+      }
+
       final response = await client
-          .get(Uri.parse(_satnogsUrl))
-          .timeout(const Duration(seconds: 30));
+          .send(
+            http.AbortableRequest(
+              'GET',
+              Uri.parse(_satnogsUrl),
+              abortTrigger: abort.future,
+            ),
+          )
+          .timeout(
+            const Duration(seconds: 20),
+            onTimeout: () {
+              abortRequest();
+              throw TimeoutException('Transponder catalog request timed out');
+            },
+          );
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
+        abortRequest();
         debugPrint(
           'TransponderRepository: refresh got HTTP ${response.statusCode}; '
           'keeping cached catalog.',
@@ -122,7 +141,14 @@ class TransponderRepository {
         return false;
       }
 
-      final decoded = jsonDecode(response.body);
+      final body = await readBoundedHttpResponse(
+        response,
+        maxBytes: 32 * 1024 * 1024,
+        idleTimeout: const Duration(seconds: 20),
+        totalTimeout: const Duration(seconds: 60),
+        abortRequest: abortRequest,
+      );
+      final decoded = jsonDecode(utf8.decode(body));
       if (decoded is! List) {
         debugPrint('TransponderRepository: unexpected SatNOGS payload.');
         return false;
@@ -181,7 +207,9 @@ class TransponderRepository {
   SatelliteTransponder _withCarriedTone(SatelliteTransponder t) {
     if (t.ctcssHz != null) return t;
     final priorList = _byNorad[t.noradId];
-    final prior = (priorList == null || priorList.isEmpty) ? null : priorList.first;
+    final prior = (priorList == null || priorList.isEmpty)
+        ? null
+        : priorList.first;
     if (prior?.ctcssHz == null) return t;
     return SatelliteTransponder(
       noradId: t.noradId,
@@ -227,8 +255,8 @@ class TransponderRepository {
         // lacks one (SatNOGS entries carry no infoUrl today, so this is rare).
         existing[index] =
             usage.infoUrl == null && existing[index].infoUrl != null
-                ? usage.copyWith(infoUrl: existing[index].infoUrl)
-                : usage;
+            ? usage.copyWith(infoUrl: existing[index].infoUrl)
+            : usage;
       }
     });
   }
@@ -282,8 +310,9 @@ class TransponderRepository {
         '${Platform.pathSeparator}Satellites',
       );
       if (!await dir.exists()) await dir.create(recursive: true);
-      _cacheFile =
-          File('${dir.path}${Platform.pathSeparator}transponders.json');
+      _cacheFile = File(
+        '${dir.path}${Platform.pathSeparator}transponders.json',
+      );
     } catch (e) {
       debugPrint('TransponderRepository: failed to resolve cache dir: $e');
       _cacheFile = null;

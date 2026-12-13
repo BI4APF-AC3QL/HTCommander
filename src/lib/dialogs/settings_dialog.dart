@@ -36,6 +36,7 @@ import 'contact_logo_picker_dialog.dart';
 import 'echolink_create_account_dialog.dart';
 import 'image_crop_dialog.dart';
 import 'location_picker_dialog.dart';
+import '../utils/bounded_http_response.dart';
 
 /// Settings dialog with tabbed interface
 class SettingsDialog extends StatefulWidget {
@@ -648,14 +649,39 @@ class _SettingsDialogState extends State<SettingsDialog>
     // Holds the full exception text when the test fails so it can be shown in
     // a pop-up dialog instead of overflowing the settings dialog.
     String? errorDetail;
+    final client = http.Client();
+    final abort = Completer<void>();
+    void abortRequest() {
+      if (!abort.isCompleted) abort.complete();
+    }
+
     try {
-      final response = await http
-          .get(Uri.parse(url))
-          .timeout(const Duration(seconds: 10));
+      final request = http.AbortableRequest(
+        'GET',
+        Uri.parse(url),
+        abortTrigger: abort.future,
+      );
+      final response = await client
+          .send(request)
+          .timeout(
+            const Duration(seconds: 10),
+            onTimeout: () {
+              abortRequest();
+              throw TimeoutException('Aircraft test request timed out');
+            },
+          );
       if (response.statusCode < 200 || response.statusCode >= 300) {
+        abortRequest();
         result = l10n.settingsTestFailedHttp(response.statusCode);
       } else {
-        final decoded = jsonDecode(response.body);
+        final bytes = await readBoundedHttpResponse(
+          response,
+          maxBytes: 16 * 1024 * 1024,
+          idleTimeout: const Duration(seconds: 10),
+          totalTimeout: const Duration(seconds: 20),
+          abortRequest: abortRequest,
+        );
+        final decoded = jsonDecode(utf8.decode(bytes));
         if (decoded is Map) {
           final aircraft = decoded['aircraft'];
           final count = aircraft is List ? aircraft.length : 0;
@@ -674,6 +700,8 @@ class _SettingsDialogState extends State<SettingsDialog>
       // exception text in a pop-up dialog instead.
       result = l10n.settingsTestFailed;
       errorDetail = e.toString();
+    } finally {
+      client.close();
     }
 
     if (!mounted) return;
@@ -918,8 +946,8 @@ class _SettingsDialogState extends State<SettingsDialog>
         int.tryParse(_echoLinkProxyPortController.text.trim()) ?? 8100;
     _settings.echoLinkProxyPassword =
         _echoLinkProxyPasswordController.text.trim().isEmpty
-            ? 'PUBLIC'
-            : _echoLinkProxyPasswordController.text.trim();
+        ? 'PUBLIC'
+        : _echoLinkProxyPasswordController.text.trim();
     _settings.aprsIsServer = _aprsIsServerController.text.trim();
     _settings.aprsIsPort = int.tryParse(_aprsIsPortController.text) ?? 14580;
     _settings.aprsFiApiKey = _aprsFiApiKeyController.text.trim();
@@ -1739,9 +1767,14 @@ class _SettingsDialogState extends State<SettingsDialog>
                         return GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onSecondaryTapDown: (details) =>
-                              _showRouteContextMenu(details.globalPosition, index),
-                          onLongPressStart: (details) =>
-                              _showRouteContextMenu(details.globalPosition, index),
+                              _showRouteContextMenu(
+                                details.globalPosition,
+                                index,
+                              ),
+                          onLongPressStart: (details) => _showRouteContextMenu(
+                            details.globalPosition,
+                            index,
+                          ),
                           child: ListTile(
                             dense: true,
                             title: Text(route.name),
@@ -1762,8 +1795,9 @@ class _SettingsDialogState extends State<SettingsDialog>
                                   icon: Icon(
                                     Icons.delete,
                                     size: 20,
-                                    color:
-                                        canDelete ? Colors.red.shade400 : null,
+                                    color: canDelete
+                                        ? Colors.red.shade400
+                                        : null,
                                   ),
                                   tooltip: canDelete
                                       ? l10n.settingsDeleteRoute
@@ -2308,8 +2342,7 @@ class _SettingsDialogState extends State<SettingsDialog>
   bool _canMoveRouteUp(int index) => index > 0;
 
   /// True when the route at [index] can swap with the one below it.
-  bool _canMoveRouteDown(int index) =>
-      index < _settings.aprsRoutes.length - 1;
+  bool _canMoveRouteDown(int index) => index < _settings.aprsRoutes.length - 1;
 
   void _moveAprsRoute(int index, int delta) {
     setState(() {
@@ -2323,8 +2356,7 @@ class _SettingsDialogState extends State<SettingsDialog>
   /// route at [index]; entries are disabled when the move is not possible.
   Future<void> _showRouteContextMenu(Offset position, int index) async {
     final l10n = AppLocalizations.of(context);
-    final overlay =
-        Overlay.of(context).context.findRenderObject() as RenderBox;
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
     final selected = await showMenu<int>(
       context: context,
       position: RelativeRect.fromRect(
@@ -2776,8 +2808,7 @@ class _SettingsDialogState extends State<SettingsDialog>
             ),
           ),
           const SizedBox(height: 16),
-          const Text('RepeaterBook API token',
-              style: DialogStyles.labelStyle),
+          const Text('RepeaterBook API token', style: DialogStyles.labelStyle),
           const SizedBox(height: 4),
           TextField(
             controller: _repeaterBookTokenController,
@@ -2797,7 +2828,8 @@ class _SettingsDialogState extends State<SettingsDialog>
           Row(
             children: [
               ElevatedButton(
-                onPressed: (_repeaterBookTokenController.text.trim().isNotEmpty &&
+                onPressed:
+                    (_repeaterBookTokenController.text.trim().isNotEmpty &&
                         !_repeaterBookTesting)
                     ? _testRepeaterBookToken
                     : null,
@@ -2812,8 +2844,8 @@ class _SettingsDialogState extends State<SettingsDialog>
                       color: _repeaterBookTesting
                           ? Theme.of(context).colorScheme.onSurfaceVariant
                           : (_repeaterBookTestOk
-                              ? Colors.green.shade700
-                              : Colors.red.shade700),
+                                ? Colors.green.shade700
+                                : Colors.red.shade700),
                     ),
                   ),
                 ),
@@ -2821,10 +2853,7 @@ class _SettingsDialogState extends State<SettingsDialog>
             ],
           ),
           const SizedBox(height: 8),
-          Text(
-            'Data courtesy of RepeaterBook.com',
-            style: _secondaryStyle(),
-          ),
+          Text('Data courtesy of RepeaterBook.com', style: _secondaryStyle()),
         ],
       ),
     );
@@ -2937,26 +2966,27 @@ class _SettingsDialogState extends State<SettingsDialog>
       final result = await service.checkForUpdate(
         progress: (received, total) {
           if (!mounted) return;
-          setState(() =>
-              _winlinkDbProgress = total > 0 ? received / total : null);
+          setState(
+            () => _winlinkDbProgress = total > 0 ? received / total : null,
+          );
         },
       );
       if (!mounted) return;
       setState(() {
         _winlinkDbBusy = false;
         _winlinkDbProgress = null;
-        _winlinkDbStatusMessage =
-            result == WinlinkUpdateResult.updated
-                ? l10n.settingsWinlinkGatewayDbUpdated
-                : l10n.settingsWinlinkGatewayDbUpToDate;
+        _winlinkDbStatusMessage = result == WinlinkUpdateResult.updated
+            ? l10n.settingsWinlinkGatewayDbUpdated
+            : l10n.settingsWinlinkGatewayDbUpToDate;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _winlinkDbBusy = false;
         _winlinkDbProgress = null;
-        _winlinkDbStatusMessage =
-            l10n.settingsWinlinkGatewayDbFailed(e.toString());
+        _winlinkDbStatusMessage = l10n.settingsWinlinkGatewayDbFailed(
+          e.toString(),
+        );
         _winlinkDbStatusIsError = true;
       });
     }
@@ -3043,7 +3073,9 @@ class _SettingsDialogState extends State<SettingsDialog>
     final installed = service.isAvailable;
     final statusText = installed
         ? l10n.settingsWinlinkGatewayDbInstalled(
-            service.installedVersion, service.gatewayCount)
+            service.installedVersion,
+            service.gatewayCount,
+          )
         : l10n.settingsWinlinkGatewayDbNotInstalled;
 
     return Container(
@@ -3054,13 +3086,14 @@ class _SettingsDialogState extends State<SettingsDialog>
         children: [
           Text(l10n.settingsWinlinkGatewayDbTitle, style: _sectionTitleStyle()),
           const SizedBox(height: 8),
-          Text(l10n.settingsWinlinkGatewayDbInfo, style: DialogStyles.bodyStyle),
+          Text(
+            l10n.settingsWinlinkGatewayDbInfo,
+            style: DialogStyles.bodyStyle,
+          ),
           const SizedBox(height: 12),
           Row(
             children: [
-              Expanded(
-                child: Text(statusText, style: _secondaryStyle()),
-              ),
+              Expanded(child: Text(statusText, style: _secondaryStyle())),
               const SizedBox(width: 12),
               ElevatedButton.icon(
                 onPressed: _winlinkDbBusy ? null : _downloadWinlinkGatewayDb,
@@ -3095,8 +3128,10 @@ class _SettingsDialogState extends State<SettingsDialog>
                   setState(() => service.autoDownload = value),
               title: Text(
                 l10n.settingsWinlinkGatewayDbAuto,
-                style:
-                    const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 12,
+                ),
               ),
               subtitle: Text(
                 l10n.settingsWinlinkGatewayDbAutoSubtitle,
@@ -3234,8 +3269,8 @@ class _SettingsDialogState extends State<SettingsDialog>
                         value: _settings.echoLinkProxyEnabled,
                         onChanged: (value) {
                           setState(
-                            () => _settings.echoLinkProxyEnabled =
-                                value ?? false,
+                            () =>
+                                _settings.echoLinkProxyEnabled = value ?? false,
                           );
                         },
                       ),
@@ -3267,9 +3302,9 @@ class _SettingsDialogState extends State<SettingsDialog>
                         child: GestureDetector(
                           onTap: _settings.echoLinkProxyEnabled
                               ? () => setState(
-                                    () => _settings.echoLinkProxyAuto =
-                                        !_settings.echoLinkProxyAuto,
-                                  )
+                                  () => _settings.echoLinkProxyAuto =
+                                      !_settings.echoLinkProxyAuto,
+                                )
                               : null,
                           child: Text(l10n.settingsEchoLinkProxyAuto),
                         ),
@@ -3299,7 +3334,8 @@ class _SettingsDialogState extends State<SettingsDialog>
                             const SizedBox(height: 4),
                             TextField(
                               controller: _echoLinkProxyHostController,
-                              enabled: _settings.echoLinkProxyEnabled &&
+                              enabled:
+                                  _settings.echoLinkProxyEnabled &&
                                   !_settings.echoLinkProxyAuto,
                               decoration: _inputDecoration(),
                             ),
@@ -3319,7 +3355,8 @@ class _SettingsDialogState extends State<SettingsDialog>
                             const SizedBox(height: 4),
                             TextField(
                               controller: _echoLinkProxyPortController,
-                              enabled: _settings.echoLinkProxyEnabled &&
+                              enabled:
+                                  _settings.echoLinkProxyEnabled &&
                                   !_settings.echoLinkProxyAuto,
                               keyboardType: TextInputType.number,
                               decoration: _inputDecoration(),
@@ -3337,7 +3374,8 @@ class _SettingsDialogState extends State<SettingsDialog>
                   const SizedBox(height: 4),
                   TextField(
                     controller: _echoLinkProxyPasswordController,
-                    enabled: _settings.echoLinkProxyEnabled &&
+                    enabled:
+                        _settings.echoLinkProxyEnabled &&
                         !_settings.echoLinkProxyAuto,
                     decoration: _inputDecoration(),
                   ),
@@ -3651,17 +3689,23 @@ class _SettingsDialogState extends State<SettingsDialog>
                 if (!kIsWeb) ...[
                   FilledButton.tonalIcon(
                     icon: const Icon(Icons.phonelink),
-                    label: Text(Localizations.localeOf(context).languageCode == 'zh'
-                        ? '手机远程操控设置' : 'Phone remote control settings'),
+                    label: Text(
+                      Localizations.localeOf(context).languageCode == 'zh'
+                          ? '手机远程操控设置'
+                          : 'Phone remote control settings',
+                    ),
                     onPressed: () async {
-                      await showDialog<bool>(context: context,
-                          builder: (_) => const RemoteAccessDialog());
+                      await showDialog<bool>(
+                        context: context,
+                        builder: (_) => const RemoteAccessDialog(),
+                      );
                       if (!mounted) return;
                       final current = AppSettings.loadFromDataBroker();
                       setState(() {
                         _settings.webServerEnabled = current.webServerEnabled;
                         _settings.webServerPort = current.webServerPort;
-                        _webPortController.text = current.webServerPort.toString();
+                        _webPortController.text = current.webServerPort
+                            .toString();
                       });
                     },
                   ),
