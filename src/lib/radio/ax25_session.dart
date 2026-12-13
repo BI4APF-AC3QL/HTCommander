@@ -1154,7 +1154,7 @@ class AX25Session {
         }
         if (_rc == _n2Retry) {
           _discardIQueue();
-          _onErrorEvent('Failed to connect after $_n2Retry tries.');
+          _onErrorEvent('尝试 $_n2Retry 次后仍无法建立连接。');
           _enterNewState(_DlState.disconnected);
           _dlConnectionTerminated();
         } else {
@@ -1192,11 +1192,11 @@ class AX25Session {
       case _DlState.timerRecovery:
         if (_rc == _n2Retry) {
           if (_va != _vs) {
-            _onErrorEvent('AX.25 Protocol Error I: $_n2Retry timeouts: unacknowledged sent data.');
+            _onErrorEvent('AX.25 协议 I 错误：$_n2Retry 次超时，发送的数据未收到确认。');
           } else if (_peerReceiverBusy) {
-            _onErrorEvent('AX.25 Protocol Error U: $_n2Retry timeouts: extended peer busy condition.');
+            _onErrorEvent('AX.25 协议 U 错误：$_n2Retry 次超时，对端持续报告忙碌。');
           } else {
-            _onErrorEvent('AX.25 Protocol Error T: $_n2Retry timeouts: no response to enquiry.');
+            _onErrorEvent('AX.25 协议 T 错误：$_n2Retry 次超时，对端未响应查询帧。');
           }
           _discardIQueue();
           _emitPacket(_uFrame(FrameType.uFrameDm, command: false, pf: false));
@@ -1233,7 +1233,7 @@ class AX25Session {
     if (_mdlState != 1) return;
     _mdlRc++;
     if (_mdlRc > _n2Retry) {
-      _onErrorEvent('AX.25 Protocol Error MDL-C: Management retry limit exceeded.');
+      _onErrorEvent('AX.25 协议 MDL-C 错误：管理帧重试次数已达上限。');
       _mdlState = 0;
     }
     // XID negotiation is simplified in this port; nothing further to send.

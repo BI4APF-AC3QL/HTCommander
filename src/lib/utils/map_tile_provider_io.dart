@@ -6,6 +6,7 @@ http://www.apache.org/licenses/LICENSE-2.0
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
@@ -195,15 +196,7 @@ class CachedMapTileProvider extends TileProvider {
     http.Client client,
     String url,
     Map<String, String> headers,
-  ) async {
-    final response = await client
-        .get(Uri.parse(url), headers: headers)
-        .timeout(const Duration(seconds: 10));
-    if (response.statusCode != 200) {
-      throw _TileHttpException(response.statusCode);
-    }
-    return response.bodyBytes;
-  }
+  ) => downloadMapTile(client, url, headers);
 
   @override
   void dispose() {
@@ -212,6 +205,39 @@ class CachedMapTileProvider extends TileProvider {
     _fallbackClient?.close();
     super.dispose();
   }
+}
+
+/// Streams a tile into a bounded buffer so a bad or misconfigured tile source
+/// cannot force the app to buffer an arbitrarily large response in memory.
+Future<Uint8List> downloadMapTile(
+  http.Client client,
+  String url,
+  Map<String, String> headers, {
+  Duration requestTimeout = const Duration(seconds: 10),
+  Duration idleTimeout = const Duration(seconds: 10),
+  int maxBytes = 4 * 1024 * 1024,
+}) async {
+  final request = http.Request('GET', Uri.parse(url))..headers.addAll(headers);
+  final response = await client.send(request).timeout(requestTimeout);
+  if (response.statusCode != 200) {
+    await response.stream.listen(null).cancel();
+    throw _TileHttpException(response.statusCode);
+  }
+  if (response.contentLength case final length? when length > maxBytes) {
+    await response.stream.listen(null).cancel();
+    throw StateError('地图瓦片超过大小限制（$maxBytes 字节）。');
+  }
+
+  final bytes = BytesBuilder(copy: false);
+  var size = 0;
+  await for (final chunk in response.stream.timeout(idleTimeout)) {
+    size += chunk.length;
+    if (size > maxBytes) {
+      throw StateError('地图瓦片超过大小限制（$maxBytes 字节）。');
+    }
+    bytes.add(chunk);
+  }
+  return bytes.takeBytes();
 }
 
 @immutable
@@ -419,8 +445,7 @@ class _TileLoadLogger {
     if (_fallbackActive) return;
     _fallbackActive = true;
     _log(
-      'Map: the operating system could not verify the OpenStreetMap '
-      'certificate; tiles are now loading using the app\'s bundled CA roots.',
+      '地图：系统无法验证 OpenStreetMap 证书，现改用应用内置的 CA 证书加载地图瓦片。',
       isError: false,
     );
   }
@@ -428,16 +453,14 @@ class _TileLoadLogger {
   void onHttpError(int statusCode) {
     _fail(
       'http:$statusCode',
-      'Map: OpenStreetMap returned HTTP $statusCode for a tile request; '
-          'tiles cannot be shown.',
+      '地图：OpenStreetMap 瓦片请求返回 HTTP $statusCode，无法显示地图。',
     );
   }
 
   void onNetworkError(Object error) {
     _fail(
       'net:$error',
-      'Map: unable to download OpenStreetMap tiles ($error). Check the '
-          'internet connection or firewall.',
+      '地图：无法下载 OpenStreetMap 瓦片（$error）。请检查网络连接或防火墙。',
     );
   }
 

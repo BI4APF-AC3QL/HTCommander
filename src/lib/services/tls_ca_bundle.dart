@@ -37,7 +37,7 @@ Future<SecurityContext?> bundledCaRootsContext() async {
     _bundledRoots = SecurityContext(withTrustedRoots: false)
       ..setTrustedCertificatesBytes(pem.buffer.asUint8List());
   } catch (e) {
-    debugPrint('bundledCaRootsContext: CA bundle load failed: $e');
+    debugPrint('TLS 备用 CA 证书加载失败：$e');
     _bundledRoots = null;
   }
   return _bundledRoots;

@@ -3,11 +3,11 @@ String loginPage(String csrf, {bool failed = false}) =>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>HTCommander 登录</title><style>body{font:18px system-ui;background:#101827;color:#eef4ff;margin:0;padding:8vh 24px}main{max-width:420px;margin:auto}input,button{box-sizing:border-box;width:100%;font:inherit;padding:14px;margin:12px 0;border-radius:10px}button{background:#67d4bc;border:0}small{color:#aabbd3}</style>
 <main><h1>HTCommander</h1><p>连接 Windows 电台</p>
-${failed ? '<p role="alert">密码错误，请重试 / Incorrect password</p>' : ''}
+${failed ? '<p role="alert">密码错误，请重试。</p>' : ''}
 <form method="post" action="/login"><input type="hidden" name="csrf" value="$csrf">
-<label for="password">远程访问密码 / Remote password</label>
+<label for="password">远程访问密码</label>
 <input id="password" name="password" type="password" required autocomplete="current-password" maxlength="1024">
-<button>登录 / Sign in</button></form><small>密码在电脑的远程操控设置中配置。</small></main></html>''';
+<button>登录</button></form><small>密码在电脑的远程操控设置中配置。</small></main></html>''';
 
 const remoteMobilePage = r'''<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -27,19 +27,20 @@ const remoteMobilePage = r'''<!doctype html>
 </main><script>
 'use strict';
 const $=id=>document.getElementById(id);
-let socket,clientId=-1,state={},channels=[],listSignature='',retry=null,failed=0;
+let socket,clientId=-1,state={},channels=[],listSignature='',retry=null,stable=null,failed=0,pageActive=true;
 let audio=null,gain=null,nextAudio=0,listening=false,micStream=null,micNode=null,micSource=null,micMute=null;
 let pressed=false,transmitting=false,micPosition=0,selected=-1,micGeneration=0;
 function notice(text){$('notice').textContent=text||'';}
 function send(op){if(socket&&socket.readyState===WebSocket.OPEN){socket.send(typeof op==='string'?op:'remote:'+JSON.stringify(op));return true;}return false;}
 function stopPtt(){pressed=false;transmitting=false;micGeneration++;send({op:'pttStop'});if(micStream)micStream.getTracks().forEach(t=>t.stop());if(micNode)micNode.disconnect();if(micSource)micSource.disconnect();if(micMute)micMute.disconnect();micStream=micNode=micSource=micMute=null;$('ptt').classList.remove('active');$('ptt').textContent='按住讲话';}
-function open(){socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/websocket.aspx');socket.binaryType='arraybuffer';
- socket.onopen=()=>{failed=0;$('connection').textContent='已连接电脑';send({op:'state'});if(listening)send('audioon');};
- socket.onmessage=event=>{if(typeof event.data!=='string'){playAudio(event.data);return;}
+function open(){if(!pageActive)return;clearTimeout(retry);const current=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/websocket.aspx');socket=current;current.binaryType='arraybuffer';
+ const openTimeout=setTimeout(()=>{if(socket===current&&current.readyState===0)current.close();},15000);
+ current.onopen=()=>{clearTimeout(openTimeout);clearTimeout(stable);stable=setTimeout(()=>{failed=0;},30000);$('connection').textContent='已连接电脑';send({op:'state'});if(listening)send('audioon');};
+ current.onmessage=event=>{if(socket!==current)return;if(typeof event.data!=='string'){playAudio(event.data);return;}
   if(event.data.startsWith('remote:')){const msg=JSON.parse(event.data.slice(7));if(msg.clientId!==undefined)clientId=msg.clientId;if(msg.error){notice(msg.error);stopPtt();}if(msg.state){state=msg.state;render();}}
  };
- socket.onclose=async()=>{stopPtt();state={};render();$('connection').textContent='连接中断，正在重连';failed++;if(failed>=3){try{const r=await fetch('/remote.html',{cache:'no-store'});if(r.redirected){location.href='/login';return;}}catch(_){}}clearTimeout(retry);retry=setTimeout(open,3000);};
- socket.onerror=()=>socket.close();
+ current.onclose=async event=>{clearTimeout(openTimeout);clearTimeout(stable);stable=null;if(socket!==current)return;socket=null;stopPtt();state={};render();failed++;const delay=Math.min(30000,1000*Math.pow(2,Math.min(failed-1,5)));const detail=event&&event.code?'（代码 '+event.code+(event.reason?'：'+event.reason:'')+'）':'';$('connection').textContent='连接中断'+detail+'，'+Math.ceil(delay/1000)+' 秒后重试（第'+failed+'次）';if(failed>=3){try{const r=await fetch('/remote.html',{cache:'no-store'});if(r.redirected){location.href='/login';return;}}catch(_){}}if(pageActive)retry=setTimeout(open,delay);};
+ current.onerror=()=>current.close();
 }
 function render(){
  const connected=state.connected===true;const s=state.settings||{};channels=state.channels||[];
@@ -64,7 +65,7 @@ async function prepareMic(){const ctx=await context();if(!pressed)return false;i
 return true;}
 $('ptt').addEventListener('pointerdown',async event=>{event.preventDefault();if(pressed)return;pressed=true;$('ptt').setPointerCapture(event.pointerId);try{if(!await prepareMic()||!pressed)return;micPosition=0;send({op:'pttStart'});}catch(error){stopPtt();notice('麦克风失败：'+error.message);}});
 for(const name of ['pointerup','pointercancel','lostpointercapture'])$('ptt').addEventListener(name,()=>stopPtt());
-window.addEventListener('blur',stopPtt);document.addEventListener('visibilitychange',()=>{if(document.hidden)stopPtt();});window.addEventListener('pagehide',()=>{stopPtt();if(micStream)micStream.getTracks().forEach(t=>t.stop());});
+window.addEventListener('blur',stopPtt);document.addEventListener('visibilitychange',()=>{if(document.hidden)stopPtt();else if(!socket||socket.readyState>1)open();});window.addEventListener('online',()=>{if(!socket||socket.readyState>1)open();});window.addEventListener('pagehide',()=>{pageActive=false;clearTimeout(retry);clearTimeout(stable);stable=null;stopPtt();if(micStream)micStream.getTracks().forEach(t=>t.stop());if(socket)socket.close();});window.addEventListener('pageshow',()=>{pageActive=true;if(!socket||socket.readyState>1)open();});
 $('channel').onchange=()=>send({op:'channel',value:Number($('channel').value),vfo:'A'});
 $('scan').onclick=()=>send({op:'scan',value:!state.settings?.scan});
 $('volume').onchange=()=>send({op:'volume',value:Number($('volume').value)});

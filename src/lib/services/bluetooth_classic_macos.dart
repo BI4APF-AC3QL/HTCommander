@@ -102,7 +102,7 @@ class BluetoothClassicMacOS {
               );
               break;
             case 'disconnected':
-              _logInfo('Control event disconnected for $address');
+              _logInfo('控制通道已断开：$address');
               _connectionController.add(
                 BluetoothClassicEvent(
                   type: BluetoothClassicEventType.disconnected,
@@ -119,7 +119,7 @@ class BluetoothClassicMacOS {
                 _getOrCreateDataController(address).add(bytes);
               } else {
                 _logError(
-                  'Control event data for $address had unexpected type '
+                  '控制通道收到的数据类型异常：$address，'
                   '${event['data']?.runtimeType}',
                 );
               }
@@ -128,7 +128,7 @@ class BluetoothClassicMacOS {
         }
       },
       onError: (error) {
-        _logError('Control EventChannel error: $error');
+        _logError('控制事件通道错误：$error');
       },
     );
   }
@@ -154,7 +154,7 @@ class BluetoothClassicMacOS {
               );
               break;
             case 'disconnected':
-              _logInfo('Audio event disconnected for $address');
+              _logInfo('音频通道已断开：$address');
               _audioConnectionController.add(
                 BluetoothClassicEvent(
                   type: BluetoothClassicEventType.disconnected,
@@ -170,7 +170,7 @@ class BluetoothClassicMacOS {
                 _getOrCreateAudioDataController(address).add(bytes);
               } else {
                 _logError(
-                  'Audio event data for $address had unexpected type '
+                  '音频通道收到的数据类型异常：$address，'
                   '${event['data']?.runtimeType}',
                 );
               }
@@ -179,7 +179,7 @@ class BluetoothClassicMacOS {
         }
       },
       onError: (error) {
-        _logError('Audio EventChannel error: $error');
+        _logError('音频事件通道错误：$error');
       },
     );
   }
@@ -223,7 +223,7 @@ class BluetoothClassicMacOS {
       final result = await _channel.invokeMethod<bool>('isAvailable');
       return result ?? false;
     } catch (e) {
-      _logError('isAvailable threw: $e');
+      _logError('检查蓝牙是否可用时发生异常：$e');
       return false;
     }
   }
@@ -267,7 +267,7 @@ class BluetoothClassicMacOS {
       }).toList();
       return devices;
     } catch (e) {
-      _logError('findCompatibleDevices threw: $e');
+      _logError('搜索兼容设备时发生异常：$e');
       return [];
     }
   }
@@ -290,7 +290,7 @@ class BluetoothClassicMacOS {
       });
       return result ?? false;
     } catch (e) {
-      _logError('connect threw for $address: $e');
+      _logError('连接 $address 时发生异常：$e');
       return false;
     }
   }
@@ -298,10 +298,10 @@ class BluetoothClassicMacOS {
   /// Disconnect from a device
   Future<void> disconnect(String address) async {
     try {
-      _logInfo('Invoking native Classic disconnect for $address');
+    _logInfo('正在调用系统经典蓝牙断开操作：$address');
       await _channel.invokeMethod<bool>('disconnect', {'address': address});
     } catch (e) {
-      _logError('disconnect threw for $address: $e');
+      _logError('断开 $address 时发生异常：$e');
     }
   }
 
@@ -314,7 +314,7 @@ class BluetoothClassicMacOS {
       });
       return result ?? false;
     } catch (e) {
-      _logError('send threw for $address: $e');
+      _logError('向 $address 发送数据时发生异常：$e');
       return false;
     }
   }

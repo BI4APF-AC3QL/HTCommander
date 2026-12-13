@@ -255,7 +255,7 @@ class EchoLinkManager {
         // Missing callsign or password: tear down any live client and hide it.
         if (_client != null || _opened) {
           await _closeClient();
-          _broker.logInfo('[EchoLink] Disabled (callsign/password cleared)');
+          _broker.logInfo('[EchoLink] 呼号或密码已清除，功能已停用');
         }
         _publishAvailable(false);
         return;
@@ -288,7 +288,7 @@ class EchoLinkManager {
         // Already enabled; reopen only if the transport config changed.
         if (networkKey == _appliedNetworkKey) return;
         await _closeClient();
-        _broker.logInfo('[EchoLink] Reopening for transport change');
+        _broker.logInfo('[EchoLink] 传输方式变化，正在重新打开连接');
       }
 
       final String location =
@@ -331,8 +331,8 @@ class EchoLinkManager {
         _appliedNetworkKey = networkKey;
         _publishAvailable(true);
         _broker.logInfo(
-            '[EchoLink] Client opened for $callsign'
-            '${useAutoProxy ? ' via automatic public proxy' : useManualProxy ? ' via proxy $proxyHost:$proxyPort' : ''}');
+            '[EchoLink] 已为 $callsign 打开客户端'
+            '${useAutoProxy ? '（自动公共代理）' : useManualProxy ? '（代理 $proxyHost:$proxyPort）' : ''}');
         // Restore the previous session: go online (and reconnect the QSO
         // channel) if EchoLink was online when the app last closed.
         unawaited(_maybeAutoReconnectStation());
@@ -340,7 +340,7 @@ class EchoLinkManager {
         _client = null;
         _appliedNetworkKey = null;
         _publishAvailable(false);
-        _broker.logError('[EchoLink] Failed to open client: $e');
+        _broker.logError('[EchoLink] 客户端启动失败：$e');
       }
     } finally {
       _reconciling = false;
@@ -452,15 +452,15 @@ class EchoLinkManager {
           (match != null && match.ip.isNotEmpty) ? match : target;
       if (connectTarget.ip.isEmpty) {
         _broker.logInfo(
-            '[EchoLink] Auto-reconnect: ${target.callsign} not in directory');
+            '[EchoLink] 自动重连：目录中未找到 ${target.callsign}');
         return;
       }
 
       _broker.logInfo(
-          '[EchoLink] Auto-reconnecting to ${connectTarget.callsign}...');
+          '[EchoLink] 正在自动重连 ${connectTarget.callsign}…');
       client.connectTo(connectTarget);
     } catch (e) {
-      _broker.logError('[EchoLink] Auto-reconnect failed: $e');
+      _broker.logError('[EchoLink] 自动重连失败：$e');
     }
   }
 
@@ -494,7 +494,7 @@ class EchoLinkManager {
         await client.goOnline();
         await client.refreshStations();
       } catch (e) {
-        _broker.logError('[EchoLink] Go online failed: $e');
+        _broker.logError('[EchoLink] 上线失败：$e');
       }
     }());
   }
@@ -522,7 +522,7 @@ class EchoLinkManager {
         client.disconnect();
         await client.goOnline(status: DirectoryStatus.offline);
       } catch (e) {
-        _broker.logError('[EchoLink] Go offline failed: $e');
+        _broker.logError('[EchoLink] 下线失败：$e');
       }
     }());
   }
@@ -534,7 +534,7 @@ class EchoLinkManager {
       try {
         await client.refreshStations();
       } catch (e) {
-        _broker.logError('[EchoLink] Refresh stations failed: $e');
+        _broker.logError('[EchoLink] 刷新电台列表失败：$e');
       }
     }());
   }
@@ -544,7 +544,7 @@ class EchoLinkManager {
     if (client == null || data is! Map) return;
     final StationData station = _stationFromMap(data);
     if (station.ip.isEmpty) {
-      _broker.logError('[EchoLink] Cannot connect: station has no address');
+      _broker.logError('[EchoLink] 无法连接：电台没有可用地址');
       return;
     }
     // If already connecting to or in a QSO with another station, tear down the
@@ -617,7 +617,7 @@ class EchoLinkManager {
     );
     if (text.isNotEmpty && text != _lastStationInfo) {
       _lastStationInfo = text;
-      _broker.logInfo('[EchoLink] Channel info:\n$text');
+      _broker.logInfo('[EchoLink] 频道信息：\n$text');
     }
   }
 
@@ -879,7 +879,7 @@ class EchoLinkManager {
       _player.start();
       _playerReady = true;
     } catch (e) {
-      _broker.logError('[EchoLink] PCM player init failed: $e');
+      _broker.logError('[EchoLink] PCM 播放器初始化失败：$e');
     }
   }
 

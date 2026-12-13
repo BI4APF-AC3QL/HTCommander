@@ -306,7 +306,7 @@ class Bbs {
     final usage = data.usage;
     if (usage == null || usage.toUpperCase() != 'BBS') return;
     _broker.logInfo(
-      '[BBS/$_deviceId] Received BBS frame from device $_deviceId',
+      '[BBS/$_deviceId] 收到来自设备 $_deviceId 的 BBS 帧',
     );
   }
 
@@ -322,11 +322,11 @@ class Bbs {
 
   void _onSessionUiDataReceived(AX25Session sender, Uint8List data) {
     if (!enabled) return;
-    _broker.logInfo('[BBS/$_deviceId] Received UI data: ${data.length} bytes');
+    _broker.logInfo('[BBS/$_deviceId] 收到 UI 数据：${data.length} 字节');
   }
 
   void _onSessionError(AX25Session sender, String error) {
-    _broker.logError('[BBS/$_deviceId] Session error: $error');
+    _broker.logError('[BBS/$_deviceId] 会话错误：$error');
     _broker.dispatch(
       deviceId: 0,
       name: 'BbsError',
@@ -432,9 +432,9 @@ class Bbs {
   ) async {
     try {
       _broker.logInfo(
-        '[BBS/$_deviceId] Attempting CMS relay connection for $stationCallsign',
+        '[BBS/$_deviceId] 正在为电台 $stationCallsign 尝试连接 CMS 中继',
       );
-      _dispatchControl('Connecting to Winlink gateway...');
+      _dispatchControl('正在连接 Winlink 网关…');
 
       final relay = WinlinkGatewayRelay(_deviceId, _broker);
       final connected = await relay.connectAsync(
@@ -444,9 +444,9 @@ class Bbs {
 
       if (connected && relay.isConnected) {
         _broker.logInfo(
-          '[BBS/$_deviceId] CMS relay connected, relay mode active',
+          '[BBS/$_deviceId] CMS 中继已连接，中继模式已启用',
         );
-        _dispatchControl('Winlink gateway connected (relay mode)');
+        _dispatchControl('Winlink 网关已连接（中继模式）');
 
         _cmsRelay = relay;
         session.sessionState['wlRelayMode'] = true;
@@ -470,15 +470,15 @@ class Bbs {
         _sessionSend(session, sb.toString());
       } else {
         _broker.logInfo(
-          '[BBS/$_deviceId] CMS relay failed, falling back to local mode',
+          '[BBS/$_deviceId] CMS 中继失败，正在切换到本地模式',
         );
-        _dispatchControl('Winlink gateway unavailable (local mode)');
+        _dispatchControl('Winlink 网关不可用（本地模式）');
         relay.dispose();
         _sendLocalBanner(session);
       }
     } catch (ex) {
-      _broker.logError('[BBS/$_deviceId] CMS relay connect error: $ex');
-      _dispatchControl('Winlink gateway error (local mode)');
+      _broker.logError('[BBS/$_deviceId] CMS 中继连接错误：$ex');
+      _dispatchControl('Winlink 网关出错（本地模式）');
       _sendLocalBanner(session);
     }
   }
@@ -539,8 +539,8 @@ class Bbs {
 
   void _onCmsRelayDisconnected(AX25Session session) {
     if (_disposed) return;
-    _broker.logInfo('[BBS/$_deviceId] CMS relay disconnected');
-    _dispatchControl('Winlink gateway disconnected');
+    _broker.logInfo('[BBS/$_deviceId] CMS 中继已断开');
+    _dispatchControl('Winlink 网关连接已断开');
 
     final isRelayMode = session.sessionState['wlRelayMode'] == true;
     if (isRelayMode && session.currentState == AX25ConnectionState.connected) {
@@ -705,11 +705,11 @@ class Bbs {
         if (WinlinkSecurity.secureLoginResponse(challenge, winlinkPassword) ==
             value) {
           session.sessionState['wlAuth'] = 'OK';
-          _dispatchControl('Authentication Success');
-          _broker.logInfo('[BBS/$_deviceId] Winlink Auth Success');
+          _dispatchControl('身份验证成功');
+          _broker.logInfo('[BBS/$_deviceId] Winlink 身份验证成功');
         } else {
-          _dispatchControl('Authentication Failed');
-          _broker.logInfo('[BBS/$_deviceId] Winlink Auth Failed');
+          _dispatchControl('身份验证失败');
+          _broker.logInfo('[BBS/$_deviceId] Winlink 身份验证失败');
         }
       } else if (key == 'FC') {
         // Winlink mail proposal.
@@ -983,8 +983,8 @@ class Bbs {
 
     final result = WinLinkMail.decodeBlocksToEmail(Uint8List.fromList(blocks));
     if (result.fail) {
-      _dispatchControl('Failed to decode mail.');
-      _broker.logError('[BBS/$_deviceId] Failed to decode mail $mid');
+      _dispatchControl('邮件解码失败。');
+      _broker.logError('[BBS/$_deviceId] 邮件 $mid 解码失败');
       return true;
     }
     final mail = result.mail;
@@ -1153,7 +1153,7 @@ class BbsHandler {
       callback: _onBbsClearAllStats,
     );
 
-    _broker.logInfo('[BbsHandler] BBS Handler initialized');
+    _broker.logInfo('[BbsHandler] BBS 处理器已初始化');
   }
 
   // ---- create / remove ------------------------------------------------------
@@ -1168,14 +1168,14 @@ class BbsHandler {
 
     if (_bbsInstances.containsKey(radioDeviceId)) {
       _broker.logError(
-        '[BbsHandler] BBS instance already exists for radio $radioDeviceId',
+        '[BbsHandler] 电台 $radioDeviceId 已存在 BBS 实例',
       );
       _broker.dispatch(
         deviceId: _bbsDeviceId,
         name: 'BbsCreateFailed',
         data: BbsErrorData(
           radioDeviceId: radioDeviceId,
-          error: 'BBS instance already exists for this radio',
+          error: '此电台已存在 BBS 实例',
         ),
         store: false,
       );
@@ -1199,7 +1199,7 @@ class BbsHandler {
     _bbsInstances[radioDeviceId] = bbsInstance;
 
     _broker.logInfo(
-      '[BbsHandler] Created BBS instance for radio $radioDeviceId on channel $channelId, region $regionId',
+      '[BbsHandler] 已为电台 $radioDeviceId 创建 BBS 实例，频道 $channelId，区域 $regionId',
     );
 
     _broker.dispatch(
@@ -1225,14 +1225,14 @@ class BbsHandler {
     final bbsInstance = _bbsInstances[radioDeviceId];
     if (bbsInstance == null) {
       _broker.logError(
-        '[BbsHandler] No BBS instance exists for radio $radioDeviceId',
+        '[BbsHandler] 电台 $radioDeviceId 没有 BBS 实例',
       );
       _broker.dispatch(
         deviceId: _bbsDeviceId,
         name: 'BbsRemoveFailed',
         data: BbsErrorData(
           radioDeviceId: radioDeviceId,
-          error: 'No BBS instance exists for this radio',
+          error: '此电台没有 BBS 实例',
         ),
         store: false,
       );
@@ -1378,7 +1378,7 @@ class BbsHandler {
     final bbsInstance = _bbsInstances[deviceId];
     if (bbsInstance != null) {
       _broker.logInfo(
-        '[BbsHandler] Radio $deviceId disconnected, removing BBS instance',
+        '[BbsHandler] 电台 $deviceId 已断开，正在移除 BBS 实例',
       );
       bbsInstance.enabled = false;
       bbsInstance.dispose();
@@ -1425,7 +1425,7 @@ class BbsHandler {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    _broker.logInfo('[BbsHandler] BBS Handler disposing');
+    _broker.logInfo('[BbsHandler] 正在释放 BBS 处理器');
 
     _bbsInstances.forEach((radioDeviceId, bbs) {
       bbs.enabled = false;

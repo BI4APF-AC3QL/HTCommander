@@ -145,16 +145,16 @@ class FirmwareService {
 
       final info = _decodeResult(respBytes);
       if (info == null) {
-        log?.call('Firmware check parsed: no firmware information');
+        log?.call('固件查询完成：服务器未返回固件信息');
         return null;
       }
       log?.call(
-        'Firmware check parsed: version=${info.version} '
-        'patch=${info.patchUrl} base=${info.baseUrl}',
+        '固件查询完成：版本=${info.version}，补丁=${info.patchUrl}，'
+        '基础包=${info.baseUrl}',
       );
       return info;
     } catch (e) {
-      log?.call('Firmware check failed: $e');
+      log?.call('固件查询失败：$e');
       rethrow;
     } finally {
       await channel.shutdown();
@@ -186,7 +186,7 @@ class FirmwareService {
     if (archive.files.fold<int>(0, (sum, f) => sum + f.size) >
         128 * 1024 * 1024) {
       throw const FormatException(
-        'Firmware archive expanded size exceeds 128 MiB',
+        '固件压缩包解压后超过 128 MiB 限制',
       );
     }
     ArchiveFile? binFile;
@@ -197,16 +197,16 @@ class FirmwareService {
       }
     }
     if (binFile == null) {
-      throw const FormatException('No .bin file found inside base zip');
+      throw const FormatException('基础压缩包中没有找到 .bin 文件');
     }
     if (binFile.size > 64 * 1024 * 1024) {
-      throw const FormatException('Firmware base image exceeds 64 MiB');
+      throw const FormatException('固件基础镜像超过 64 MiB 限制');
     }
     final baseBytes = Uint8List.fromList(binFile.content as List<int>);
 
     if (!BsPatch.isBsdiff40(patchBytes)) {
       throw const FormatException(
-        'Unexpected patch format (expected BSDIFF40)',
+        '补丁格式无效（预期为 BSDIFF40）',
       );
     }
 
@@ -217,7 +217,7 @@ class FirmwareService {
   static Uint8List assembleFromBytes(Uint8List baseBin, Uint8List patchBin) {
     if (!BsPatch.isBsdiff40(patchBin)) {
       throw const FormatException(
-        'Unexpected patch format (expected BSDIFF40)',
+        '补丁格式无效（预期为 BSDIFF40）',
       );
     }
     return BsPatch.apply(baseBin, patchBin);
@@ -231,8 +231,7 @@ class FirmwareService {
     final actual = md5.convert(bytes).toString();
     if (actual != expected) {
       throw FormatException(
-        'Downloaded $label failed MD5 verification '
-        '(expected $expected, got $actual).',
+        '下载的 $label MD5 校验失败（预期 $expected，实际 $actual）。',
       );
     }
   }
@@ -266,13 +265,13 @@ class FirmwareService {
           .timeout(const Duration(seconds: 20));
       if (response.statusCode != 200) {
         throw http.ClientException(
-          'Download failed (${response.statusCode}) for $url',
+          '下载失败（HTTP ${response.statusCode}）：$url',
         );
       }
       final total = response.contentLength ?? 0;
       const maxBytes = 64 * 1024 * 1024;
       if (total > maxBytes) {
-        throw const FormatException('Firmware download exceeds 64 MiB');
+        throw const FormatException('固件下载超过 64 MiB 限制');
       }
       final builder = BytesBuilder(copy: false);
       int received = 0;
@@ -281,7 +280,7 @@ class FirmwareService {
       )) {
         received += chunk.length;
         if (received > maxBytes) {
-          throw const FormatException('Firmware download exceeds 64 MiB');
+          throw const FormatException('固件下载超过 64 MiB 限制');
         }
         builder.add(chunk);
         progress?.call(stage, received, total);

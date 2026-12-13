@@ -248,6 +248,10 @@ class CallsignLookupService {
   /// How often the background scheduler re-checks for a new database while the
   /// app is running.
   static const Duration _autoUpdateInterval = Duration(hours: 6);
+  static const Duration _requestTimeout = Duration(seconds: 20);
+  static const Duration _downloadIdleTimeout = Duration(seconds: 30);
+  static const int _maxManifestBytes = 1024 * 1024;
+  static const int _maxDatabaseDownloadBytes = 128 * 1024 * 1024;
 
   /// Periodic background auto-update timer (null when the scheduler is off).
   Timer? _autoUpdateTimer;
@@ -351,7 +355,7 @@ class CallsignLookupService {
         }
       }
     } catch (e) {
-      debugPrint('CallsignLookupService: init failed: $e');
+      debugPrint('呼号查询服务：初始化失败：$e');
     }
   }
 
@@ -404,7 +408,7 @@ class CallsignLookupService {
           await update(source, manifest);
         } catch (e) {
           debugPrint(
-            'CallsignLookupService: auto-update failed for ${source.id}: $e',
+            '呼号查询服务：自动更新 ${source.id} 数据库失败：$e',
           );
         }
       }
@@ -435,7 +439,7 @@ class CallsignLookupService {
     } catch (e) {
       // If connectivity can't be determined, err on the side of not spending
       // the user's mobile data.
-      debugPrint('CallsignLookupService: connectivity check failed: $e');
+      debugPrint('呼号查询服务：检查网络连接失败：$e');
       return false;
     }
   }
@@ -447,7 +451,7 @@ class CallsignLookupService {
     try {
       _dbs[source] = await CallsignDatabase.open(path);
     } catch (e) {
-      debugPrint('CallsignLookupService: failed to open ${source.id} db: $e');
+      debugPrint('呼号查询服务：无法打开 ${source.id} 数据库：$e');
     }
   }
 
@@ -459,7 +463,7 @@ class CallsignLookupService {
       _overlays[source] = await CallsignDatabase.open(path);
     } catch (e) {
       debugPrint(
-        'CallsignLookupService: failed to open ${source.id} overlay: $e',
+        '呼号查询服务：无法打开 ${source.id} 增量数据库：$e',
       );
     }
   }
@@ -477,7 +481,7 @@ class CallsignLookupService {
         [_overlays[source], _dbs[source]],
         callsign,
         onError: (e) => debugPrint(
-          'CallsignLookupService: lookup failed (${source.id}): $e',
+          '呼号查询服务：查询 ${source.id} 数据库失败：$e',
         ),
       );
       if (record != null) {
@@ -531,11 +535,16 @@ class CallsignLookupService {
   static Future<String> _getWith(SecurityContext? context, String url) async {
     final client = _clientFor(context);
     try {
-      final response = await client.get(Uri.parse(url));
+      final response = await client
+          .get(Uri.parse(url))
+          .timeout(_requestTimeout);
       if (response.statusCode != 200) {
         throw http.ClientException(
           'Manifest download failed (${response.statusCode})',
         );
+      }
+      if (response.bodyBytes.length > _maxManifestBytes) {
+        throw const FormatException('呼号数据库清单超过 1 MiB。');
       }
       return response.body;
     } finally {
@@ -555,10 +564,10 @@ class CallsignLookupService {
     CallsignDownloadProgress? progress,
   }) async {
     if (!isSupported) {
-      throw StateError('Callsign lookup is not supported on this platform');
+      throw StateError('此平台不支持呼号查询');
     }
     if (manifest.url.isEmpty) {
-      throw const FormatException('Manifest has no download URL');
+      throw const FormatException('清单中没有下载地址');
     }
 
     // A promotion (or a first install) means the baseline itself moved; pull it
@@ -626,6 +635,7 @@ class CallsignLookupService {
       manifest.url,
       manifest.md5,
       manifest.compressed,
+      manifest.sizeBytes,
       progress,
     );
     final path = _filePaths[source] ??= await _resolvePath(source);
@@ -668,6 +678,7 @@ class CallsignLookupService {
       overlay.url,
       overlay.md5,
       overlay.compressed,
+      overlay.sizeBytes,
       progress,
     );
     final path = _overlayFilePaths[source] ??= await _resolveOverlayPath(
@@ -709,13 +720,14 @@ class CallsignLookupService {
     String url,
     String md5hex,
     bool compressed,
+    int expectedSize,
     CallsignDownloadProgress? progress,
   ) async {
-    final bytes = await _fetch(url, progress);
+    final bytes = await _fetch(url, progress, expectedSize: expectedSize);
     if (md5hex.isNotEmpty) {
       final digest = md5.convert(bytes).toString();
       if (digest.toLowerCase() != md5hex) {
-        throw const FormatException('Downloaded database failed MD5 check');
+        throw const FormatException('下载的呼号数据库未通过 MD5 校验');
       }
     }
     final dbBytes = compressed ? _extractDatabase(bytes) : bytes;
@@ -801,40 +813,60 @@ class CallsignLookupService {
 
   static Future<Uint8List> _fetch(
     String url,
-    CallsignDownloadProgress? progress,
-  ) async {
+    CallsignDownloadProgress? progress, {
+    required int expectedSize,
+  }) async {
     try {
-      return await _fetchWith(null, url, progress);
+      return await _fetchWith(null, url, progress, expectedSize: expectedSize);
     } on HandshakeException {
       // The machine's own trust store couldn't verify the chain (outdated OS
       // roots, etc.); retry trusting the bundled Mozilla CA roots. The handshake
       // fails before any bytes stream, so no progress is double-counted.
       final context = await _bundledRootsContext();
       if (context == null) rethrow;
-      return await _fetchWith(context, url, progress);
+      return await _fetchWith(
+        context,
+        url,
+        progress,
+        expectedSize: expectedSize,
+      );
     }
   }
 
   static Future<Uint8List> _fetchWith(
     SecurityContext? context,
     String url,
-    CallsignDownloadProgress? progress,
-  ) async {
+    CallsignDownloadProgress? progress, {
+    required int expectedSize,
+  }) async {
     final client = _clientFor(context);
     try {
       final request = http.Request('GET', Uri.parse(url));
-      final response = await client.send(request);
+      final response = await client.send(request).timeout(_requestTimeout);
       if (response.statusCode != 200) {
         throw http.ClientException(
-          'Download failed (${response.statusCode}) for $url',
+          '下载呼号数据库失败（HTTP ${response.statusCode}）：$url',
         );
       }
       final total = response.contentLength ?? 0;
       final builder = BytesBuilder(copy: false);
       int received = 0;
-      await for (final chunk in response.stream) {
+      if (expectedSize > _maxDatabaseDownloadBytes) {
+        throw FormatException(
+          '呼号数据库过大（$expectedSize 字节）。',
+        );
+      }
+      final maxBytes = expectedSize > 0
+          ? expectedSize + expectedSize ~/ 10 + 1024
+          : _maxDatabaseDownloadBytes;
+      await for (final chunk in response.stream.timeout(_downloadIdleTimeout)) {
         builder.add(chunk);
         received += chunk.length;
+        if (received > maxBytes) {
+          throw StateError(
+            '呼号数据库超过下载大小限制（$maxBytes 字节）。',
+          );
+        }
         progress?.call(received, total);
       }
       return builder.toBytes();

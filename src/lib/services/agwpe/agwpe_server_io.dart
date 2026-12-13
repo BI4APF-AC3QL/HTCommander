@@ -13,6 +13,7 @@ framing.
 */
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -29,9 +30,13 @@ typedef AgwpeFrameCallback = void Function(int clientId, AgwpeFrame frame);
 /// broadcasts monitoring frames. Bound to all interfaces (`anyIPv4`) to match
 /// the C# `IPAddress.Any` behaviour.
 class AgwpeServer {
-  AgwpeServer(this.port) : _broker = DataBrokerClient();
+  AgwpeServer(this.port, {this.maxPendingWriteBytes = 1024 * 1024})
+    : _broker = DataBrokerClient();
 
   final int port;
+
+  /// Upper bound for writes waiting on any single AGWPE client socket.
+  final int maxPendingWriteBytes;
   final DataBrokerClient _broker;
 
   ServerSocket? _listener;
@@ -51,6 +56,12 @@ class AgwpeServer {
   /// Whether the server is currently listening.
   bool get isRunning => _running;
 
+  /// Actual listening port (useful when [port] is zero for an ephemeral port).
+  int get boundPort => _listener?.port ?? port;
+
+  /// Count of monitor frames dropped because a client could not keep up.
+  int droppedMonitoringFrameCount = 0;
+
   /// Starts the AGWPE server. Returns `true` on success.
   Future<bool> start() async {
     if (_running) return true;
@@ -63,10 +74,10 @@ class AgwpeServer {
           // Ignore accept errors while running.
         },
       );
-      _broker.logInfo('[AgwpeServer] Started on port $port');
+      _broker.logInfo('[AGWPE 服务器] 已在端口 $port 启动');
       return true;
     } catch (ex) {
-      _broker.logError('[AgwpeServer] Failed to start on port $port: $ex');
+      _broker.logError('[AGWPE 服务器] 无法在端口 $port 启动：$ex');
       _running = false;
       return false;
     }
@@ -103,7 +114,7 @@ class AgwpeServer {
       client.close();
     }
     _clients.clear();
-    _broker.logInfo('[AgwpeServer] Stopped');
+      _broker.logInfo('[AGWPE 服务器] 已停止');
   }
 
   void dispose() {
@@ -120,7 +131,11 @@ class AgwpeServer {
   void broadcastMonitorFrame(AgwpeFrame frame) {
     final bytes = frame.toBytes();
     for (final client in _clients.values) {
-      if (client.sendMonitoringFrames) client.send(bytes);
+      if (client.sendMonitoringFrames) {
+        if (!client.send(bytes, monitoring: true)) {
+          droppedMonitoringFrameCount++;
+        }
+      }
     }
   }
 
@@ -137,7 +152,7 @@ class AgwpeServer {
 
   void _removeClient(int clientId) {
     if (_clients.remove(clientId) != null) {
-      _broker.logInfo('[AgwpeServer] Client $clientId disconnected');
+      _broker.logInfo('[AGWPE 服务器] 客户端 $clientId 已断开');
       onClientDisconnected?.call(clientId);
     }
   }
@@ -156,6 +171,9 @@ class _AgwpeClient {
   Uint8List _rx = Uint8List(0);
   bool _closed = false;
   Timer? _partialFrameTimer;
+  final Queue<Uint8List> _writeQueue = Queue<Uint8List>();
+  int _pendingWriteBytes = 0;
+  bool _drainingWrites = false;
 
   /// Whether monitoring frames should be forwarded to this client.
   bool sendMonitoringFrames = false;
@@ -208,12 +226,34 @@ class _AgwpeClient {
     }
   }
 
-  void send(Uint8List data) {
-    if (_closed) return;
+  bool send(Uint8List data, {bool monitoring = false}) {
+    if (_closed) return false;
+    if (_pendingWriteBytes + data.length > _server.maxPendingWriteBytes) {
+      // Monitor traffic is best-effort. For protocol replies, close the slow
+      // peer so it cannot stall memory for every connected station.
+      if (!monitoring) close();
+      return false;
+    }
+    _writeQueue.add(Uint8List.fromList(data));
+    _pendingWriteBytes += data.length;
+    unawaited(_drainWrites());
+    return true;
+  }
+
+  Future<void> _drainWrites() async {
+    if (_drainingWrites || _closed) return;
+    _drainingWrites = true;
     try {
-      _socket.add(data);
+      while (!_closed && _writeQueue.isNotEmpty) {
+        final Uint8List data = _writeQueue.removeFirst();
+        _socket.add(data);
+        await _socket.flush();
+        _pendingWriteBytes -= data.length;
+      }
     } catch (_) {
       close();
+    } finally {
+      _drainingWrites = false;
     }
   }
 
@@ -222,6 +262,8 @@ class _AgwpeClient {
     _closed = true;
     _partialFrameTimer?.cancel();
     _rx = Uint8List(0);
+    _writeQueue.clear();
+    _pendingWriteBytes = 0;
     _sub?.cancel();
     try {
       _socket.destroy();

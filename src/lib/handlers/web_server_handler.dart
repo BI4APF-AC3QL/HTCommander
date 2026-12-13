@@ -52,7 +52,7 @@ class WebServerHandler {
 
   WebServer? _server;
   bool _enabled = false;
-  int _port = 8080;
+  int _port = 18080;
   bool _disposed = false;
 
   /// Latest APRS packet list seen on the broker, cached so it can be snapshotted
@@ -87,7 +87,7 @@ class WebServerHandler {
   /// the server if enabled.
   void init() {
     _enabled = (_broker.getValue<int>(0, 'webServerEnabled', 0) ?? 0) == 1;
-    _port = _broker.getValue<int>(0, 'webServerPort', 8080) ?? 8080;
+    _port = _broker.getValue<int>(0, 'webServerPort', 18080) ?? 18080;
 
     _refreshConnectedRadios();
     _selectedRadioDeviceId =

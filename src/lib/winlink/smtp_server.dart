@@ -35,10 +35,10 @@ class SmtpServer {
           // Ignore accept errors while running.
         },
       );
-      _broker.logInfo('[SmtpServer] Started on port $port');
+      _broker.logInfo('[SMTP 服务器] 已在端口 $port 启动');
       return true;
     } catch (ex) {
-      _broker.logError('[SmtpServer] Failed to start: $ex');
+      _broker.logError('[SMTP 服务器] 启动失败：$ex');
       return false;
     }
   }
@@ -63,7 +63,7 @@ class SmtpServer {
       session.close();
     }
     _sessions.clear();
-    _broker.logInfo('[SmtpServer] Stopped');
+    _broker.logInfo('[SMTP 服务器] 已停止');
   }
 
   void removeSession(SmtpSession session) {

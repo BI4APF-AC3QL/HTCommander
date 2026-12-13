@@ -1553,7 +1553,7 @@ class _MainFormState extends State<MainForm>
     try {
       await BluetoothService().connectToHostRadio();
     } catch (e) {
-      _broker.logError('Host radio connect failed: $e');
+      _broker.logError('主机电台连接失败：$e');
     }
   }
 
@@ -1582,7 +1582,7 @@ class _MainFormState extends State<MainForm>
         timeout: const Duration(seconds: 5),
       );
     } catch (e) {
-      _broker.logError('Auto-reconnect scan failed: $e');
+      _broker.logError('自动重连扫描失败：$e');
       return;
     }
     if (allDevices.isEmpty) return;
@@ -1603,11 +1603,11 @@ class _MainFormState extends State<MainForm>
     // Reuse the stored friendly names so reconnected radios keep their labels.
     final compatibleDevices = _applyStoredFriendlyNames(devicesToReconnect);
     for (final device in compatibleDevices) {
-      _broker.logInfo('Auto-reconnecting to ${device.name}...');
+      _broker.logInfo('正在自动重连到 ${device.name}…');
       try {
         await bluetoothService.connectToRadio(device.mac, device.name);
       } catch (e) {
-        _broker.logError('Auto-reconnect to ${device.name} failed: $e');
+        _broker.logError('自动重连到 ${device.name} 失败：$e');
       }
     }
   }
@@ -4554,7 +4554,7 @@ class _MainFormState extends State<MainForm>
   // ============================================================================
 
   void _onConnect() async {
-    _broker.logInfo('Connect requested - checking Bluetooth...');
+    _broker.logInfo('收到连接请求，正在检查蓝牙…');
 
     // EchoLink and AllStarLink can be connected over the internet even when
     // Bluetooth is unavailable or no radios are found, so they are always
@@ -4573,7 +4573,7 @@ class _MainFormState extends State<MainForm>
     final bluetoothAvailable = await BluetoothService.checkBluetooth();
     if (!bluetoothAvailable) {
       if (!mounted) return;
-      _broker.logError('Bluetooth not available');
+      _broker.logError('蓝牙不可用');
       if (echoLinkAvailable) {
         // Offer EchoLink even though Bluetooth radios cannot be reached.
         setState(() => _statusText = '');
@@ -4587,7 +4587,7 @@ class _MainFormState extends State<MainForm>
       return;
     }
 
-    _broker.logInfo('Scanning for compatible radios...');
+    _broker.logInfo('正在扫描兼容的电台…');
     setState(() {
       _statusText = AppLocalizations.of(context).statusScanningForRadios;
     });
@@ -4602,7 +4602,7 @@ class _MainFormState extends State<MainForm>
       );
     } catch (e) {
       if (!mounted) return;
-      _broker.logError('Error scanning for radios: $e');
+      _broker.logError('扫描电台时出错：$e');
       if (echoLinkAvailable) {
         setState(() => _statusText = '');
         await RadioConnectionDialog.show(context, internetDevices);
@@ -4622,7 +4622,7 @@ class _MainFormState extends State<MainForm>
 
     // No compatible devices found
     if (allDevices.isEmpty) {
-      _broker.logInfo('No compatible radios found');
+      _broker.logInfo('未发现兼容的电台');
       if (echoLinkAvailable) {
         setState(() => _statusText = '');
         await RadioConnectionDialog.show(context, internetDevices);
@@ -4638,7 +4638,7 @@ class _MainFormState extends State<MainForm>
       return;
     }
 
-    _broker.logInfo('Found ${allDevices.length} compatible device(s)');
+    _broker.logInfo('发现 ${allDevices.length} 台兼容设备');
     for (final device in allDevices) {
       _broker.logInfo('  ${device.name} (${device.id})');
     }
@@ -4663,7 +4663,7 @@ class _MainFormState extends State<MainForm>
     // "all radios already connected" shortcut and the single-radio auto-connect.
     if (!echoLinkAvailable) {
       if (availableDevices.isEmpty) {
-        _broker.logInfo('All radios already connected');
+        _broker.logInfo('所有电台都已连接');
         setState(() {
           _statusText = AppLocalizations.of(context).statusAllRadiosConnected;
         });
@@ -4677,7 +4677,7 @@ class _MainFormState extends State<MainForm>
       // If only 1 available radio and it's the only one found, connect directly
       if (availableDevices.length == 1 && allDevices.length == 1) {
         final device = availableDevices.first;
-        _broker.logInfo('Connecting to ${device.name}...');
+        _broker.logInfo('正在连接 ${device.name}…');
         setState(() {
           _statusText = AppLocalizations.of(
             context,
@@ -4692,14 +4692,14 @@ class _MainFormState extends State<MainForm>
         if (!mounted) return;
 
         if (deviceId != null) {
-          _broker.logInfo('Connected to ${device.name} (deviceId: $deviceId)');
+          _broker.logInfo('已连接到 ${device.name}（设备 ID：$deviceId）');
           setState(() {
             _statusText = AppLocalizations.of(
               context,
             ).statusConnectedTo(device.name);
           });
         } else {
-          _broker.logError('Failed to connect to ${device.name}');
+          _broker.logError('连接 ${device.name} 失败');
           setState(() {
             _statusText = AppLocalizations.of(
               context,
@@ -4715,7 +4715,7 @@ class _MainFormState extends State<MainForm>
 
     // Show the radio connection dialog. EchoLink is appended last so physical
     // radios keep their natural order.
-    _broker.logInfo('Showing radio selection dialog...');
+    _broker.logInfo('正在显示电台选择窗口…');
     setState(() {
       _statusText = '';
     });

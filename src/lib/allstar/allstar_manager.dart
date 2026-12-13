@@ -180,7 +180,7 @@ class AllStarManager {
       if (!shouldEnable) {
         if (_client != null || _opened) {
           await _closeClient();
-          _broker.logInfo('[AllStar] Disabled (account not authorized)');
+      _broker.logInfo('[AllStar] 账号未授权，功能已停用');
         }
         _publishAvailable(false);
         return;
@@ -222,7 +222,7 @@ class AllStarManager {
             callerNumber: _myNodeNumber());
       }
     } catch (e) {
-      _broker.logError('[AllStar] Auto-reconnect failed: $e');
+      _broker.logError('[AllStar] 自动重连失败：$e');
     }
   }
 
@@ -268,7 +268,7 @@ class AllStarManager {
         await client.open();
         _opened = true;
       } catch (e) {
-        _broker.logError('[AllStar] Go online failed: $e');
+        _broker.logError('[AllStar] 上线失败：$e');
       }
     }());
   }
@@ -292,12 +292,12 @@ class AllStarManager {
             name: allStarWtTokenKey,
             data: result.token,
             store: true);
-        _broker.logInfo('[AllStar] Authenticated (token refreshed)');
+        _broker.logInfo('[AllStar] 身份验证成功（令牌已刷新）');
       } else {
-        _broker.logError('[AllStar] Authentication failed: ${result.message}');
+        _broker.logError('[AllStar] 身份验证失败：${result.message}');
       }
     } catch (e) {
-      _broker.logError('[AllStar] Authentication error: $e');
+      _broker.logError('[AllStar] 身份验证出错：$e');
     } finally {
       service.dispose();
     }
@@ -315,7 +315,7 @@ class AllStarManager {
         await client.close();
         _opened = false;
       } catch (e) {
-        _broker.logError('[AllStar] Go offline failed: $e');
+        _broker.logError('[AllStar] 下线失败：$e');
       }
     }());
   }
@@ -325,7 +325,7 @@ class AllStarManager {
     if (client == null || data is! Map) return;
     final AllStarNode node = AllStarNode.fromMap(data);
     if (node.effectiveHost.isEmpty || node.nodeNumber.isEmpty) {
-      _broker.logError('[AllStar] Cannot connect: node missing host/number');
+      _broker.logError('[AllStar] 无法连接：节点缺少主机地址或节点号');
       return;
     }
     unawaited(() async {
@@ -339,7 +339,7 @@ class AllStarManager {
             callSign: _callSign(),
             callerNumber: _myNodeNumber());
       } catch (e) {
-        _broker.logError('[AllStar] Connect failed: $e');
+        _broker.logError('[AllStar] 连接失败：$e');
       }
     }());
   }
@@ -643,7 +643,7 @@ class AllStarManager {
       _player.start();
       _playerReady = true;
     } catch (e) {
-      _broker.logError('[AllStar] PCM player init failed: $e');
+      _broker.logError('[AllStar] PCM 播放器初始化失败：$e');
     }
   }
 

@@ -508,7 +508,7 @@ class RadioAudio {
           .listen(
             _onAudioData,
             onError: (Object e) {
-              _debug('Audio data stream error: $e');
+              _debug('音频数据流错误：$e');
             },
           );
 
@@ -539,8 +539,7 @@ class RadioAudio {
         }
 
         _debug(
-          'Failed to open audio RFCOMM channel '
-          '(attempt $attempt/$maxAudioAttempts).',
+          '无法打开音频 RFCOMM 通道（第 $attempt/$maxAudioAttempts 次尝试）。',
         );
 
         if (attempt < maxAudioAttempts) {
@@ -570,15 +569,13 @@ class RadioAudio {
           await _releasePcmSound();
           _audioPendingPowerOn = true;
           _debug(
-            'Radio is powered off; audio channel unavailable. Staying '
-            'connected — audio will start when the radio is powered on.',
+            '电台已关机，音频通道暂不可用。保持控制连接；电台开机后将启动音频。',
           );
           return;
         }
 
         _debug(
-          'Audio unavailable after $maxAudioAttempts attempts; '
-          'control and packet reception remain connected. Retry Audio when the link improves.',
+          '尝试 $maxAudioAttempts 次后音频仍不可用；控制和数据接收保持连接。链路改善后可重试音频。',
         );
         await _releasePcmSound();
         return;
@@ -594,7 +591,7 @@ class RadioAudio {
       await _audioConnSub?.cancel();
       _audioConnSub = null;
       await _releasePcmSound();
-      _debug('Audio start error: $e');
+      _debug('启动音频失败：$e');
       _running = false;
       _connecting = false;
       _dispatchAudioStateChanged(false);
@@ -647,7 +644,7 @@ class RadioAudio {
     final ourAddr = macAddress.toUpperCase().replaceAll('-', ':');
     if (eventAddr != ourAddr) return;
     if (event.type == BluetoothClassicEventType.disconnected) {
-      _debug('Audio channel disconnected by remote.');
+      _debug('对端已断开音频通道。');
       stop();
     }
   }
@@ -668,7 +665,7 @@ class RadioAudio {
     try {
       await BluetoothClassicMacOS.instance.sendAudio(macAddress, data);
     } catch (e) {
-      _debug('sendAudio error: $e');
+      _debug('发送音频失败：$e');
     }
   }
 
@@ -734,7 +731,7 @@ class RadioAudio {
     try {
       await _pcm.feed(pcm);
     } catch (e) {
-      _debug('PCM feed error: $e');
+      _debug('PCM 音频写入失败：$e');
     }
   }
 

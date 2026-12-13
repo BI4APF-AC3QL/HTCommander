@@ -342,7 +342,7 @@ class EchoLinkClient {
       _rxVoicePackets++;
       if (_rxVoicePackets == 1) {
         onDiagnostic?.call(
-            'Receiving voice packets from $_remoteHost (UDP audio port OK)');
+            '正在从 $_remoteHost 接收语音数据包（UDP 音频端口正常）');
       }
     }
     _qso!.handleAudioPacket(dg.data);
@@ -357,7 +357,7 @@ class EchoLinkClient {
     _rxControlPackets++;
     if (_rxControlPackets == 1) {
       onDiagnostic?.call(
-          'Receiving control packets from $_remoteHost (UDP control port OK)');
+          '正在从 $_remoteHost 接收控制数据包（UDP 控制端口正常）');
     }
     _qso!.handleControlPacket(dg.data);
   }
@@ -368,8 +368,8 @@ class EchoLinkClient {
   void _warnStrangerHost(String host, String port) {
     if (_loggedStrangerHosts.add('$host/$port')) {
       onDiagnostic?.call(
-          'Ignoring UDP $port packets from $host (expected $_remoteHost) — '
-          'possible NAT/router mismatch');
+          '忽略来自 $host 的 UDP $port 数据包（预期来源为 $_remoteHost）；'
+          '可能是 NAT 或路由器地址不匹配');
     }
   }
 

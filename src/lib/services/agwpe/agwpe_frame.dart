@@ -111,7 +111,7 @@ class AgwpeFrame {
     final bd = ByteData.sublistView(buffer);
     final dataLen = bd.getUint32(28, Endian.little);
     if (dataLen > maxPayloadLength) {
-      throw const FormatException('AGWPE payload exceeds 64 KiB');
+      throw const FormatException('AGWPE 数据帧超过 64 KiB 限制');
     }
     final total = headerLength + dataLen;
     if (buffer.length < total) return null;

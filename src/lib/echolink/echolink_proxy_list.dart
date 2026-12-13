@@ -118,7 +118,7 @@ Future<List<EchoLinkProxyListEntry>> fetchEchoLinkProxyList({
         .get(url ?? Uri.parse(echoLinkPublicProxyListUrl))
         .timeout(timeout);
     if (resp.statusCode != 200) {
-      throw StateError('Proxy list HTTP ${resp.statusCode}');
+      throw StateError('EchoLink 代理列表请求失败，HTTP ${resp.statusCode}');
     }
     return parseEchoLinkProxyList(resp.body);
   } finally {

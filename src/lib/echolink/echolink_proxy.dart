@@ -44,6 +44,11 @@ const int echoLinkProxyNonceSize = 8;
 /// Fixed proxy message header: 1 byte type + 4 byte address + 4 byte length.
 const int echoLinkProxyHeaderSize = 1 + 4 + 4;
 
+/// Largest accepted proxy frame payload. EchoLink datagrams and directory
+/// chunks are far smaller; rejecting larger lengths prevents a corrupt peer
+/// from pinning the TCP parser on a multi-gigabyte frame.
+const int echoLinkProxyMaxPayloadBytes = 1024 * 1024;
+
 /// SYSTEM message data byte: the client provided the wrong password.
 const int echoLinkProxySystemBadPassword = 1;
 
@@ -132,16 +137,23 @@ EchoLinkProxyParseResult parseEchoLinkProxyMessages(Uint8List buf) {
     final int typeCode = buf[off];
     final String ip =
         '${buf[off + 1]}.${buf[off + 2]}.${buf[off + 3]}.${buf[off + 4]}';
-    final int len = buf[off + 5] |
+    final int len =
+        buf[off + 5] |
         (buf[off + 6] << 8) |
         (buf[off + 7] << 16) |
         (buf[off + 8] << 24);
-    if (len < 0 || buf.length - off - echoLinkProxyHeaderSize < len) {
+    if (len < 0 || len > echoLinkProxyMaxPayloadBytes) {
+      throw FormatException('EchoLink 代理数据帧超过大小限制');
+    }
+    if (buf.length - off - echoLinkProxyHeaderSize < len) {
       break; // Incomplete payload; wait for more bytes.
     }
     final int dataStart = off + echoLinkProxyHeaderSize;
-    final Uint8List data =
-        Uint8List.sublistView(buf, dataStart, dataStart + len);
+    final Uint8List data = Uint8List.sublistView(
+      buf,
+      dataStart,
+      dataStart + len,
+    );
     final EchoLinkProxyMsgType? type = EchoLinkProxyMsgType.fromCode(typeCode);
     if (type != null) {
       messages.add(EchoLinkProxyMessage(type, ip, Uint8List.fromList(data)));
@@ -156,9 +168,12 @@ EchoLinkProxyParseResult parseEchoLinkProxyMessages(Uint8List buf) {
 /// the upper-cased password concatenated with the nonce. An empty password is
 /// treated as [echoLinkProxyPublicPassword] (the public-proxy convention).
 Uint8List echoLinkProxyAuthResponse(
-    String callsign, String password, Uint8List nonce) {
-  final String pw =
-      (password.isEmpty ? echoLinkProxyPublicPassword : password).toUpperCase();
+  String callsign,
+  String password,
+  Uint8List nonce,
+) {
+  final String pw = (password.isEmpty ? echoLinkProxyPublicPassword : password)
+      .toUpperCase();
   final BytesBuilder toDigest = BytesBuilder()
     ..add(latin1.encode(pw))
     ..add(nonce);

@@ -56,8 +56,9 @@ void main() {
     });
 
     test('empty payload and default address', () {
-      final Uint8List msg =
-          encodeEchoLinkProxyMessage(EchoLinkProxyMsgType.tcpClose);
+      final Uint8List msg = encodeEchoLinkProxyMessage(
+        EchoLinkProxyMsgType.tcpClose,
+      );
       expect(msg.length, echoLinkProxyHeaderSize);
       expect(msg[0], EchoLinkProxyMsgType.tcpClose.code); // 3
       expect(msg.sublist(1, 5), <int>[0, 0, 0, 0]);
@@ -93,12 +94,22 @@ void main() {
 
     test('parses several concatenated messages', () {
       final BytesBuilder b = BytesBuilder()
-        ..add(encodeEchoLinkProxyMessage(EchoLinkProxyMsgType.tcpStatus,
-            data: Uint8List.fromList(<int>[0, 0, 0, 0])))
-        ..add(encodeEchoLinkProxyMessage(EchoLinkProxyMsgType.udpData,
-            ip: '1.1.1.1', data: Uint8List.fromList(<int>[9])));
-      final EchoLinkProxyParseResult res =
-          parseEchoLinkProxyMessages(b.toBytes());
+        ..add(
+          encodeEchoLinkProxyMessage(
+            EchoLinkProxyMsgType.tcpStatus,
+            data: Uint8List.fromList(<int>[0, 0, 0, 0]),
+          ),
+        )
+        ..add(
+          encodeEchoLinkProxyMessage(
+            EchoLinkProxyMsgType.udpData,
+            ip: '1.1.1.1',
+            data: Uint8List.fromList(<int>[9]),
+          ),
+        );
+      final EchoLinkProxyParseResult res = parseEchoLinkProxyMessages(
+        b.toBytes(),
+      );
       expect(res.messages.length, 2);
       expect(res.messages[0].type, EchoLinkProxyMsgType.tcpStatus);
       expect(res.messages[1].type, EchoLinkProxyMsgType.udpData);
@@ -117,14 +128,24 @@ void main() {
       expect(res.consumed, 0);
     });
 
+    test('rejects an announced payload beyond the protocol safety limit', () {
+      final Uint8List header = Uint8List(echoLinkProxyHeaderSize);
+      header[0] = EchoLinkProxyMsgType.tcpData.code;
+      ByteData.sublistView(
+        header,
+      ).setUint32(5, echoLinkProxyMaxPayloadBytes + 1, Endian.little);
+      expect(() => parseEchoLinkProxyMessages(header), throwsFormatException);
+    });
+
     test('skips unknown message types but still advances', () {
       // Hand-craft a message with an unknown type code (99), 0-length payload,
       // followed by a valid tcpClose.
       final BytesBuilder b = BytesBuilder()
         ..add(<int>[99, 0, 0, 0, 0, 0, 0, 0, 0])
         ..add(encodeEchoLinkProxyMessage(EchoLinkProxyMsgType.tcpClose));
-      final EchoLinkProxyParseResult res =
-          parseEchoLinkProxyMessages(b.toBytes());
+      final EchoLinkProxyParseResult res = parseEchoLinkProxyMessages(
+        b.toBytes(),
+      );
       expect(res.consumed, b.toBytes().length);
       expect(res.messages.length, 1);
       expect(res.messages[0].type, EchoLinkProxyMsgType.tcpClose);
@@ -134,8 +155,11 @@ void main() {
   group('echoLinkProxyAuthResponse', () {
     test('callsign + newline + MD5(uppercase password + nonce)', () {
       final Uint8List nonce = Uint8List.fromList(latin1.encode('12345678'));
-      final Uint8List resp =
-          echoLinkProxyAuthResponse('N0CALL', 'public', nonce);
+      final Uint8List resp = echoLinkProxyAuthResponse(
+        'N0CALL',
+        'public',
+        nonce,
+      );
       final List<int> expected = <int>[
         ...latin1.encode('N0CALL'),
         0x0a,

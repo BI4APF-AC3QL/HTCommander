@@ -50,12 +50,17 @@ class MqttClientFacade {
     String? username,
     String? password,
     String? clientId,
-  })  : _username = (username != null && username.isNotEmpty) ? username : null,
-        _password = (password != null && password.isNotEmpty) ? password : null,
-        _clientId = (clientId != null && clientId.isNotEmpty)
-            ? clientId
-            : 'htcommander_${DateTime.now().millisecondsSinceEpoch}',
-        _endpoint = _parseUrl(url);
+    this.connectTimeout = const Duration(seconds: 12),
+  }) : _username = (username != null && username.isNotEmpty) ? username : null,
+       _password = (password != null && password.isNotEmpty) ? password : null,
+       _clientId = (clientId != null && clientId.isNotEmpty)
+           ? clientId
+           : 'htcommander_${DateTime.now().millisecondsSinceEpoch}',
+       _endpoint = _parseUrl(url);
+
+  /// Deadline for the initial TCP/TLS + MQTT CONNACK handshake. Reconnection
+  /// after a healthy session is still handled by the MQTT client's backoff.
+  final Duration connectTimeout;
 
   final _BrokerEndpoint _endpoint;
   final String? _username;
@@ -84,7 +89,7 @@ class MqttClientFacade {
   /// reason. On success, `autoReconnect` keeps the connection alive.
   Future<MqttConnectResult> connect() async {
     if (_disposed) {
-      return const MqttConnectResult(ok: false, error: 'Client disposed');
+      return const MqttConnectResult(ok: false, error: 'MQTT 客户端已释放');
     }
     final client = MqttServerClient.withPort(
       _endpoint.host,
@@ -108,11 +113,18 @@ class MqttClientFacade {
     _client = client;
 
     try {
-      await client.connect(_username, _password);
+      await client.connect(_username, _password).timeout(connectTimeout);
+    } on TimeoutException {
+      client.disconnect();
+      if (identical(_client, client)) _client = null;
+      return MqttConnectResult(
+        ok: false,
+        error: '连接 MQTT 服务器超时（${connectTimeout.inSeconds} 秒）',
+      );
     } on Exception catch (e) {
       client.disconnect();
       _client = null;
-      return MqttConnectResult(ok: false, error: e.toString());
+      return MqttConnectResult(ok: false, error: 'MQTT 连接失败：$e');
     }
 
     if (client.connectionStatus?.state != MqttConnectionState.connected) {
@@ -121,7 +133,7 @@ class MqttClientFacade {
       _client = null;
       return MqttConnectResult(
         ok: false,
-        error: 'Connection refused (${status?.returnCode})',
+        error: 'MQTT 服务器拒绝连接（返回码 ${status?.returnCode}）',
       );
     }
 
@@ -135,8 +147,9 @@ class MqttClientFacade {
     for (final event in events) {
       final message = event.payload;
       if (message is! MqttPublishMessage) continue;
-      final payload =
-          MqttPublishPayload.bytesToStringAsString(message.payload.message);
+      final payload = MqttPublishPayload.bytesToStringAsString(
+        message.payload.message,
+      );
       handler(event.topic, payload);
     }
   }
@@ -204,13 +217,14 @@ class MqttClientFacade {
     try {
       endpoint = _parseUrl(url);
     } on Exception catch (e) {
-      return MqttConnectResult(ok: false, error: e.toString());
+      return MqttConnectResult(ok: false, error: 'MQTT 地址解析失败：$e');
     }
     if (endpoint.host.isEmpty) {
-      return const MqttConnectResult(ok: false, error: 'Invalid broker URL');
+      return const MqttConnectResult(ok: false, error: 'MQTT 服务器地址无效');
     }
 
-    final clientId = 'htcommander_test_${DateTime.now().millisecondsSinceEpoch}';
+    final clientId =
+        'htcommander_test_${DateTime.now().millisecondsSinceEpoch}';
     final client = MqttServerClient.withPort(
       endpoint.host,
       clientId,
@@ -236,10 +250,10 @@ class MqttClientFacade {
       await client.connect(user, pass).timeout(timeout);
     } on TimeoutException {
       client.disconnect();
-      return const MqttConnectResult(ok: false, error: 'Connection timed out');
+      return const MqttConnectResult(ok: false, error: 'MQTT 连接超时');
     } on Exception catch (e) {
       client.disconnect();
-      return MqttConnectResult(ok: false, error: e.toString());
+      return MqttConnectResult(ok: false, error: 'MQTT 测试连接失败：$e');
     }
 
     final connected =
@@ -250,7 +264,7 @@ class MqttClientFacade {
     if (!connected) {
       return MqttConnectResult(
         ok: false,
-        error: 'Connection refused ($returnCode)',
+        error: 'MQTT 服务器拒绝连接（返回码 $returnCode）',
       );
     }
     return const MqttConnectResult(ok: true);

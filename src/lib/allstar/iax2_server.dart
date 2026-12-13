@@ -201,7 +201,7 @@ class Iax2Server {
       return;
     }
     if (_byLocalCall.length >= maxSessions) {
-      _rejectBare(host, port, f, 'Too many sessions');
+      _rejectBare(host, port, f, '会话数已达上限');
       return;
     }
     final Iax2IeSet ies = f.parseIes();
@@ -210,9 +210,8 @@ class Iax2Server {
     final String username = ies.getString(Iax2Ie.username) ?? '';
     if (denyList.contains(callerNum) ||
         (allowList.isNotEmpty && !allowList.contains(callerNum))) {
-      onDiagnostic?.call('Rejected inbound call from node '
-          '${callerNum.isEmpty ? '?' : callerNum} ($host): not permitted');
-      _rejectBare(host, port, f, 'Not permitted');
+      onDiagnostic?.call('拒绝来自节点 ${callerNum.isEmpty ? '未知' : callerNum}（$host）的呼入：不在允许范围内');
+      _rejectBare(host, port, f, '不允许呼入');
       return;
     }
     final bool viaWt =
@@ -234,8 +233,8 @@ class Iax2Server {
     );
     _byLocalCall[localCall] = s;
     _byPeer[peerKey] = s;
-    onDiagnostic?.call('Inbound IAX2 ${viaWt ? 'Web Transceiver ' : ''}call from '
-        'node ${callerNum.isEmpty ? '?' : callerNum} ($host:$port)');
+    onDiagnostic?.call('收到来自节点 ${callerNum.isEmpty ? '未知' : callerNum}（$host:$port）的 '
+        '${viaWt ? 'Web Transceiver ' : ''}IAX2 呼入');
     s._start(f);
   }
 
@@ -498,7 +497,7 @@ class Iax2ServerSession {
     final String expected = iax2Md5Response(challenge, authSecret);
     if (md5 == null || md5.toLowerCase() != expected.toLowerCase()) {
       _server.onDiagnostic?.call(
-          'Auth failed for node ${callerIdNumber.isEmpty ? '?' : callerIdNumber}');
+          '节点 ${callerIdNumber.isEmpty ? '未知' : callerIdNumber} 身份验证失败');
       _sendReject('Authentication failed');
       return;
     }
@@ -514,12 +513,10 @@ class Iax2ServerSession {
         _validating = false;
         if (_state != Iax2ServerSessionState.authenticating) return;
         if (ok) {
-          _server.onDiagnostic?.call('WT token accepted for '
-              '${callerIdNumber.isEmpty ? '?' : callerIdNumber}');
+          _server.onDiagnostic?.call('节点 ${callerIdNumber.isEmpty ? '未知' : callerIdNumber} 的 WT 令牌验证通过');
           _accept();
         } else {
-          _server.onDiagnostic?.call('WT token rejected for '
-              '${callerIdNumber.isEmpty ? '?' : callerIdNumber}');
+          _server.onDiagnostic?.call('节点 ${callerIdNumber.isEmpty ? '未知' : callerIdNumber} 的 WT 令牌验证被拒绝');
           _sendReject('Web Transceiver token invalid');
         }
       }).catchError((Object _) {
@@ -530,7 +527,7 @@ class Iax2ServerSession {
       return;
     }
     _server.onDiagnostic?.call(
-        'Auth OK for node ${callerIdNumber.isEmpty ? '?' : callerIdNumber}');
+        '节点 ${callerIdNumber.isEmpty ? '未知' : callerIdNumber} 身份验证通过');
     _accept();
   }
 
@@ -706,8 +703,7 @@ class Iax2ServerSession {
     });
     if (drop.isNotEmpty) {
       _server.onDiagnostic?.call(
-          'Peer ${callerIdNumber.isEmpty ? host : callerIdNumber} stopped '
-          'acknowledging; dropping');
+          '对端 ${callerIdNumber.isEmpty ? host : callerIdNumber} 不再确认数据，已丢弃待发送内容');
       _teardown(sendHangup: false, notify: true);
     }
   }
@@ -715,7 +711,7 @@ class Iax2ServerSession {
   void _checkAlive() {
     if (DateTime.now().difference(_lastRx).inMilliseconds > _inactivityMs) {
       _server.onDiagnostic?.call(
-          'Peer ${callerIdNumber.isEmpty ? host : callerIdNumber} timed out');
+          '对端 ${callerIdNumber.isEmpty ? host : callerIdNumber} 响应超时');
       _teardown(sendHangup: true, notify: true);
     }
   }

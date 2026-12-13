@@ -45,11 +45,11 @@ class BluetoothClassicTransport implements RadioTransport {
   DiscoveredDevice? get connectedDevice => _connectedDevice;
 
   void _logInfo(String msg) {
-    _broker.logInfo('[BT-Classic] $msg');
+    _broker.logInfo('[经典蓝牙] $msg');
   }
 
   void _logError(String msg) {
-    _broker.logError('[BT-Classic] $msg');
+    _broker.logError('[经典蓝牙] $msg');
   }
 
   BluetoothClassicTransport() {
@@ -73,7 +73,7 @@ class BluetoothClassicTransport implements RadioTransport {
           if (connectedAddress == eventAddress) {
             if (event.type == BluetoothClassicEventType.disconnected) {
               _logInfo(
-                'Native disconnect matched active transport $eventAddress',
+                '系统报告断开，匹配到当前传输设备 $eventAddress',
               );
               ++_connectionGeneration;
               _updateState(TransportState.disconnected);
@@ -118,7 +118,7 @@ class BluetoothClassicTransport implements RadioTransport {
   Future<bool> connect(DiscoveredDevice device) async {
     if (_state == TransportState.connected ||
         _state == TransportState.connecting) {
-      _logInfo('Connect ignored for ${device.id}; state=${_state.name}');
+      _logInfo('忽略设备 ${device.id} 的连接请求；当前状态=${_state.name}');
       return false;
     }
 
@@ -140,12 +140,12 @@ class BluetoothClassicTransport implements RadioTransport {
                 _startupBytes += data.length;
               } else {
                 _logError(
-                  'Startup receive buffer overflow; reconnect required',
+                  '启动阶段接收缓冲区溢出，需要重新连接',
                 );
                 unawaited(disconnect());
               }
             }
-          }, onError: (Object error) => _logError('RX stream error: $error'));
+          }, onError: (Object error) => _logError('接收数据流错误：$error'));
       final success = await BluetoothClassicMacOS.instance.connect(device.id);
 
       if (success &&
@@ -159,14 +159,14 @@ class BluetoothClassicTransport implements RadioTransport {
         await _dataSubscription?.cancel();
         _dataSubscription = null;
         _connectedDevice = null;
-        _logError('Native Classic connect failed for ${device.id}');
+        _logError('经典蓝牙连接失败，设备 ID：${device.id}');
         _updateState(TransportState.disconnected);
         return false;
       }
     } catch (e) {
       await _dataSubscription?.cancel();
       _dataSubscription = null;
-      _logError('Classic connect threw for ${device.id}: $e');
+      _logError('经典蓝牙连接异常，设备 ID：${device.id}：$e');
       _updateState(TransportState.disconnected);
       return false;
     }
@@ -179,14 +179,14 @@ class BluetoothClassicTransport implements RadioTransport {
     _startupBytes = 0;
     if (_connectedDevice == null) return;
 
-    _logInfo('Disconnecting ${_connectedDevice!.id}');
+    _logInfo('正在断开设备 ${_connectedDevice!.id}');
 
     _updateState(TransportState.disconnecting);
 
     try {
       await BluetoothClassicMacOS.instance.disconnect(_connectedDevice!.id);
     } catch (e) {
-      _logError('Disconnect error for ${_connectedDevice!.id}: $e');
+      _logError('断开设备 ${_connectedDevice!.id} 时出错：$e');
     }
 
     _dataSubscription?.cancel();
@@ -205,7 +205,7 @@ class BluetoothClassicTransport implements RadioTransport {
     // Never silently overwrite protocol commands when the link is congested.
     if (_queuedWrites >= 256) {
       _logError(
-        'Control write queue full; command rejected (${data.length} bytes)',
+        '控制写入队列已满，已拒绝命令（${data.length} 字节）',
       );
       return Future<bool>.value(false);
     }
@@ -223,7 +223,7 @@ class BluetoothClassicTransport implements RadioTransport {
           await BluetoothClassicMacOS.instance.send(address, bytes),
         );
       } catch (e) {
-        _logError('Control write failed for $address: $e');
+        _logError('向设备 $address 写入控制数据失败：$e');
         result.complete(false);
       } finally {
         _queuedWrites--;

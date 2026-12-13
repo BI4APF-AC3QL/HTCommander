@@ -75,11 +75,11 @@ Future<int> downloadTilesInBounds({
 
           final url = source.tileUrl(z, x, y);
           try {
-            final response = await client
-                .get(Uri.parse(url), headers: {'User-Agent': kOsmTileUserAgent})
-                .timeout(const Duration(seconds: 10));
-            if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
-              await file.writeAsBytes(response.bodyBytes);
+            final bytes = await downloadMapTile(client, url, {
+              'User-Agent': kOsmTileUserAgent,
+            });
+            if (bytes.isNotEmpty) {
+              await file.writeAsBytes(bytes);
               downloaded++;
             }
           } catch (_) {

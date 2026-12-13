@@ -1041,7 +1041,7 @@ class Radio implements FirmwareRadio {
     if (_state != RadioState.connected) {
       _debugGpsReason(
         'notConnected',
-        'Serial GPS: dropping fix - radio not connected (state=$_state)',
+        '串口 GPS：电台未连接，已丢弃定位数据（状态=$_state）',
       );
       return;
     }
@@ -1214,7 +1214,7 @@ class Radio implements FirmwareRadio {
 
     _transport = transport;
     _updateState(RadioState.connecting);
-    _debug('Attempting to connect to radio MAC: $macAddress');
+    _debug('正在连接电台 MAC 地址：$macAddress');
 
     // Listen to transport events
     _transport!.stateStream.listen(_onTransportStateChanged);
@@ -1228,14 +1228,14 @@ class Radio implements FirmwareRadio {
 
   void _onTransportStateChanged(TransportState state) {
     _broker.logInfo(
-      '[Radio $deviceId] Transport state changed to ${state.name}',
+      '[Radio $deviceId] 传输状态变更为 ${state.name}',
     );
     switch (state) {
       case TransportState.connected:
         _onTransportConnected();
         break;
       case TransportState.disconnected:
-        _handleDisconnect('Transport disconnected');
+        _handleDisconnect('传输连接已断开');
         break;
       case TransportState.connecting:
         _updateState(RadioState.connecting);
@@ -1272,7 +1272,7 @@ class Radio implements FirmwareRadio {
     final maxInitRetries = (kIsWeb && _webBleCompactMode) ? 6 : _maxInitRetries;
 
     _debug(
-      'Sending initial commands (attempt ${_initRetryCount + 1}/$maxInitRetries)',
+      '正在发送初始化命令（第 ${_initRetryCount + 1}/$maxInitRetries 次）',
     );
     if (kIsWeb) {
       if (_webBleCompactMode) {
@@ -1285,7 +1285,7 @@ class Radio implements FirmwareRadio {
           _ => 'group+cmd16-le',
         };
         _broker.logInfo(
-          '[Radio $deviceId] [WEB-BLE] Compact variant: $variantName',
+          '[Radio $deviceId] [WEB-BLE] 紧凑协议变体：$variantName',
         );
       }
     }
@@ -1333,10 +1333,10 @@ class Radio implements FirmwareRadio {
           _transport?.state == TransportState.connected) {
         _initRetryCount++;
         if (_initRetryCount < maxInitRetries) {
-          _debug('No response received, retrying initial commands...');
+          _debug('未收到响应，正在重试初始化命令…');
           _broker.logInfo(
-            '[Radio $deviceId] No RX yet; retrying initial command batch '
-            '(${_initRetryCount + 1}/$maxInitRetries)',
+            '[Radio $deviceId] 尚未收到数据，正在重试初始化命令 '
+            '（第 ${_initRetryCount + 1}/$maxInitRetries 次）',
           );
           if (kIsWeb) {
             if (_webBleCompactMode) {
@@ -1350,7 +1350,7 @@ class Radio implements FirmwareRadio {
                 _ => 'group+cmd16-le',
               };
               _broker.logInfo(
-                '[Radio $deviceId] [WEB-BLE] Switching compact variant to '
+                '[Radio $deviceId] [WEB-BLE] 正在切换紧凑协议变体：'
                 '$variantName',
               );
             }
@@ -1359,17 +1359,17 @@ class Radio implements FirmwareRadio {
                 ? 0
                 : DateTime.now().difference(connectedAt).inMilliseconds;
             _broker.logInfo(
-              '[Radio $deviceId] [WEB-BLE] No RX yet after ${elapsedMs}ms; '
-              'retrying init commands',
+              '[Radio $deviceId] 已等待 $elapsedMs 毫秒仍未收到数据，'
+              '正在重试初始化命令',
             );
           }
           _sendInitialCommands();
         } else {
           _debug(
-            'No response after $maxInitRetries attempts, radio may not be responding',
+            '重试 $maxInitRetries 次仍未收到响应，电台可能没有应答',
           );
           _broker.logError(
-            '[Radio $deviceId] No response after $maxInitRetries init attempts',
+            '[Radio $deviceId] 重试 $maxInitRetries 次初始化命令仍未收到响应',
           );
           if (kIsWeb) {
             final connectedAt = _connectedAt;
@@ -1379,19 +1379,18 @@ class Radio implements FirmwareRadio {
             if (_webBleCompactMode) {
               _webBleCompactUnsupported = true;
               _broker.logError(
-                '[Radio $deviceId] [WEB-BLE] Radio rejected all compact BLE '
-                'control variants (status=notSupported). This firmware/browser '
-                'path does not support web BLE control for this device.',
+                '[Radio $deviceId] [WEB-BLE] 电台拒绝了所有紧凑 BLE 控制变体'
+                '（状态=不支持）。此固件/浏览器组合无法通过网页蓝牙控制该设备。',
               );
             }
             _broker.logError(
-              '[Radio $deviceId] [WEB-BLE] No RX after $maxInitRetries init '
-              'attempts (${elapsedMs}ms since connected)',
+              '[Radio $deviceId] [WEB-BLE] 已重试 $maxInitRetries 次初始化命令仍未收到数据'
+              '（连接后 $elapsedMs 毫秒）',
             );
             if (_webBleCompactMode &&
                 _transport?.state == TransportState.connected) {
               _handleDisconnect(
-                'Web BLE control not supported by this radio/browser path',
+                '此电台/浏览器组合不支持网页蓝牙控制',
                 RadioState.unableToConnect,
               );
             }
@@ -1466,7 +1465,7 @@ class Radio implements FirmwareRadio {
     final stateName =
         newState.name[0].toUpperCase() + newState.name.substring(1);
     _dispatch('State', stateName);
-    _debug('State changed to: $stateName');
+    _debug('连接状态已变更：$stateName');
   }
 
   // Channel management
@@ -1982,13 +1981,13 @@ class Radio implements FirmwareRadio {
     if (_readRetryCount < _maxReadRetries) {
       _readRetryCount++;
       _debug(
-        'Read ${r.cmd.name}[${r.index}] timed out, retry '
-        '$_readRetryCount/$_maxReadRetries',
+        '读取 ${r.cmd.name}[${r.index}] 超时，正在重试 '
+        '（$_readRetryCount/$_maxReadRetries）',
       );
       _sendQueuedRead();
     } else {
       _debug(
-        'Read ${r.cmd.name}[${r.index}] gave up after $_maxReadRetries retries',
+        '读取 ${r.cmd.name}[${r.index}] 重试 $_maxReadRetries 次后放弃',
       );
       _readInFlight = null;
       _pumpReadQueue();
@@ -2671,8 +2670,8 @@ class Radio implements FirmwareRadio {
       _webBleCompactMode = true;
       _webBleCompactVariant = 0;
       _broker.logInfo(
-        '[Radio $deviceId] [WEB-BLE] Detected compact BLE protocol; '
-        'switching command framing and retrying init',
+        '[Radio $deviceId] [WEB-BLE] 检测到紧凑 BLE 协议，'
+        '正在切换命令帧格式并重试初始化',
       );
 
       _receivedAnyData = false;
@@ -2700,15 +2699,15 @@ class Radio implements FirmwareRadio {
     final compactCmd = RadioBasicCommand.fromValue(compactCmdValue);
     final isStatusOnlyNak = data.length == 5 && status != 0;
     final statusName = switch (status) {
-      0 => 'success',
-      1 => 'notSupported',
-      2 => 'notAuthenticated',
-      3 => 'insufficientResources',
-      4 => 'authenticating',
-      5 => 'invalidParameter',
-      6 => 'incorrectState',
-      7 => 'inProgress',
-      _ => 'unknown',
+      0 => '成功',
+      1 => '不支持',
+      2 => '未通过身份验证',
+      3 => '资源不足',
+      4 => '身份验证中',
+      5 => '参数无效',
+      6 => '状态不正确',
+      7 => '处理中',
+      _ => '未知',
     };
 
     if (kIsWeb) {
@@ -2724,9 +2723,9 @@ class Radio implements FirmwareRadio {
         _lastCompactStatus = status;
         _lastCompactLogAt = now;
         _broker.logInfo(
-          '[Radio $deviceId] [WEB-BLE] Compact RX cmd=${compactCmd.name} '
+          '[Radio $deviceId] [WEB-BLE] 收到紧凑响应：命令=${compactCmd.name} '
           '(0x${compactCmdValue.toRadixString(16).padLeft(4, '0')}) '
-          'status=$status($statusName) len=${data.length}',
+          '状态=$status（$statusName），长度=${data.length}',
         );
       }
     }
@@ -2743,8 +2742,8 @@ class Radio implements FirmwareRadio {
             ? 0
             : DateTime.now().difference(connectedAt).inMilliseconds;
         _broker.logInfo(
-          '[Radio $deviceId] [WEB-BLE] First compact RX data received '
-          '(${data.length} bytes, ${elapsedMs}ms after connect)',
+          '[Radio $deviceId] [WEB-BLE] 收到首个紧凑格式响应 '
+          '（${data.length} 字节，连接后 $elapsedMs 毫秒）',
         );
       }
     }
@@ -2808,15 +2807,15 @@ class Radio implements FirmwareRadio {
     if (!_receivedAnyData) {
       _receivedAnyData = true;
       _initRetryTimer?.cancel();
-      _debug('First data received from radio');
+      _debug('已收到电台的首批数据');
       if (kIsWeb) {
         final connectedAt = _connectedAt;
         final elapsedMs = connectedAt == null
             ? 0
             : DateTime.now().difference(connectedAt).inMilliseconds;
         _broker.logInfo(
-          '[Radio $deviceId] [WEB-BLE] First RX data received '
-          '(${data.length} bytes, ${elapsedMs}ms after connect)',
+          '[Radio $deviceId] [WEB-BLE] 已收到首批数据 '
+          '（${data.length} 字节，连接后 $elapsedMs 毫秒）',
         );
       }
     }
@@ -3079,12 +3078,12 @@ class Radio implements FirmwareRadio {
 
   void _handleReadSettings(Uint8List data) {
     _debug(
-      'Received settings data, length: ${data.length}, data: ${RadioUtils.bytesToHex(data)}',
+      '已收到设置数据，长度：${data.length}，数据：${RadioUtils.bytesToHex(data)}',
     );
     settings = RadioSettings.fromBytes(data);
     if (settings != null) {
       _debug(
-        'Settings parsed: channelA=${settings!.channelA}, channelB=${settings!.channelB}, rawData.length=${settings!.rawData.length}',
+        '设置解析完成：信道 A=${settings!.channelA}，信道 B=${settings!.channelB}，原始数据长度=${settings!.rawData.length}',
       );
       _dispatch('Settings', settings!.toJson());
       // Expose the raw settings frame (base64) so a full radio backup can
@@ -3092,7 +3091,7 @@ class Radio implements FirmwareRadio {
       // parsed model does not model. Retained in memory (not persisted).
       _dispatch('SettingsRaw', base64Encode(data));
     } else {
-      _debug('Failed to parse settings');
+      _debug('设置数据解析失败');
     }
   }
 
@@ -3404,8 +3403,8 @@ class Radio implements FirmwareRadio {
           now.difference(_lastFragmentWarning!) > const Duration(seconds: 5)) {
         _lastFragmentWarning = now;
         _broker.logError(
-          '[Radio $deviceId] Incomplete TNC packet rejected; '
-          'fragment gaps/expiry: ${_fragmentAssembler.rejectedPackets}. Check Bluetooth link quality.',
+          '[Radio $deviceId] 已丢弃不完整的 TNC 数据包；'
+          '分片缺失/过期累计 ${_fragmentAssembler.rejectedPackets} 次。请检查蓝牙链路质量。',
         );
       }
     }
@@ -3528,7 +3527,7 @@ class Radio implements FirmwareRadio {
   }
 
   void dispose() {
-    _handleDisconnect('Disposing radio');
+    _handleDisconnect('正在释放电台连接');
     _vmEventController.close();
     _broker.dispose();
   }
