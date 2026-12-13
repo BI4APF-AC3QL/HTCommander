@@ -385,7 +385,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get statusDisconnecting => '正在断开连接...';
 
   @override
-  String get settingsTabLicense => '许可';
+  String get settingsTabLicense => '执照';
 
   @override
   String get settingsTabAprs => 'APRS';
@@ -527,11 +527,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsAllStarHostAllowWtHint =>
-      '允许使用 AllStarLink 公共 Web Transceiver 客户端的用户连接到您的节点。每个呼叫者的门户令牌都会通过 AllStarLink 进行验证。';
+      '允许使用 AllStarLink 公共 Web Transceiver 客户端的用户连接到你的节点。AllStarLink 会验证每位呼叫者的门户授权令牌。';
 
   @override
   String settingsAllStarHostNote(int port) {
-    return '托管需要将 UDP $port 转发到此计算机。作为控制操作员，您需对所有中继到射频 (RF) 的音频负责。';
+    return '托管节点前，需将 UDP $port 转发到本机。作为控制操作员，你需对所有转发到射频（RF）的音频和发射负责。';
   }
 
   @override
@@ -635,15 +635,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsAprsIsEnable => '启用 APRS-IS';
 
   @override
-  String get settingsAprsIsPasscode => '密码';
+  String get settingsAprsIsPasscode => 'APRS-IS 通行码';
 
   @override
   String settingsAprsIsPasscodeFor(String callSign) {
-    return '$callSign 的密码';
+    return '$callSign 的 APRS-IS 通行码';
   }
 
   @override
-  String get settingsAprsIsPasscodeHint => '输入您的 APRS-IS 密码';
+  String get settingsAprsIsPasscodeHint => '输入 APRS-IS 通行码';
 
   @override
   String get settingsAprsIsServer => '服务器';
@@ -676,7 +676,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsAprsIsRange => '范围';
 
   @override
-  String get settingsAprsIsRangeOff => '仅发给我的消息';
+  String get settingsAprsIsRangeOff => '仅接收发给本站的消息';
 
   @override
   String settingsAprsIsRangeMiles(int miles) {
@@ -710,7 +710,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsAprsCloudNotificationsHelp =>
-      '在 aprs.meshcentral.com 注册后，即使应用已关闭，也能收到发往本站的 APRS 消息推送。需要启用 APRS-IS 并填写有效的 APRS-IS 密码。';
+      '在 aprs.meshcentral.com 注册后，即使应用已关闭，也能收到发往本站的 APRS 消息推送。需要启用 APRS-IS 并填写有效的通行码。';
 
   @override
   String get settingsAprsFiTitle => 'APRS.fi 回填';
@@ -861,7 +861,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsLangCantonese => '粤语';
 
   @override
-  String get settingsWinlinkIntro => '配置用于无线电邮件的 Winlink 消息设置。';
+  String get settingsWinlinkIntro => '配置 Winlink 无线电邮件功能。';
 
   @override
   String get settingsWinlinkAccount => 'Winlink 账户';
@@ -1023,7 +1023,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsHomeAssistantDescription =>
-      '通过 MQTT 将每个已连接的无线电公开到 Home Assistant 以进行监控和控制。';
+      '通过 MQTT 将已连接的电台接入 Home Assistant，以便监控和控制。';
 
   @override
   String get settingsEnableHomeAssistant => '启用 Home Assistant';
@@ -2577,7 +2577,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get softwareBeaconIntro =>
-      '软件信标使用您的呼号定期在\"APRS\"频道上发送您的APRS位置或状态。在已配置时它通过互联网（APRS-IS）发送，并在选择了无线电设备时也通过所选设备发送。';
+      '软件信标会定期使用你的呼号，通过 APRS 信道发送位置或状态。配置 APRS-IS 后会经互联网发送；选择电台后，也会通过该电台发送。';
 
   @override
   String get softwareBeaconSymbol => 'APRS符号';
@@ -2592,7 +2592,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get softwareBeaconIncludeLocation => '包含我的位置';
 
   @override
-  String get softwareBeaconRadio => '首选无线电';
+  String get softwareBeaconRadio => '首选电台';
 
   @override
   String get softwareBeaconInternetOnly => '仅互联网';
@@ -2844,11 +2844,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get commsAllStarNodeNotConfigured =>
-      '在托管节点之前，请在 设置 → AllStarLink 中设置您的 AllStarLink 节点号和密码。';
+      '托管节点前，请先在“设置”→“AllStarLink”中填写节点号和密码。';
 
   @override
   String commsAllStarNodeControlOpNotice(String node) {
-    return '托管 AllStarLink 节点 $node？此无线电将把所有网络音频中继到射频 (RF)。您是控制操作员，需对所有发射负责。';
+    return '要托管 AllStarLink 节点 $node 吗？这台电台会将所有网络音频转发到射频（RF）。你作为控制操作员，需对所有发射负责。';
   }
 
   @override
@@ -2925,7 +2925,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String mailAttachmentLargeWarning(String size) {
-    return '较大的附件（$size）通过无线电发送可能需要很长时间。';
+    return '较大的附件（$size）通过电台发送可能需要较长时间。';
   }
 
   @override
