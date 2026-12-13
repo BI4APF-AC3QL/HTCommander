@@ -356,7 +356,7 @@ class AprsCloudService {
     _registeredCallsign = callsign;
     _registeredSsid = ssid;
     _registeredToken = _pushToken;
-    _broker.logInfo('[APRS-Cloud] Registered $callsign-$ssid for push.');
+    _broker.logInfo('[APRS-Cloud] 已为 $callsign-$ssid 注册推送通知。');
 
     _handleAvatarResponse(resp);
     _injectMessages(resp['messages']);
@@ -422,7 +422,7 @@ class AprsCloudService {
         'ssid': ssid,
         'auth': AprsUtil.aprsValidationCode(callsign),
       });
-      _broker.logInfo('[APRS-Cloud] Unregistered $callsign-$ssid.');
+      _broker.logInfo('[APRS-Cloud] 已注销 $callsign-$ssid。');
     } catch (_) {
       // Best-effort; the server prunes stale tokens on its own.
     }

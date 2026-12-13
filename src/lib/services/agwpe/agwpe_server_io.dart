@@ -114,7 +114,7 @@ class AgwpeServer {
       client.close();
     }
     _clients.clear();
-    _broker.logInfo('[AgwpeServer] Stopped');
+      _broker.logInfo('[AGWPE 服务器] 已停止');
   }
 
   void dispose() {
@@ -152,7 +152,7 @@ class AgwpeServer {
 
   void _removeClient(int clientId) {
     if (_clients.remove(clientId) != null) {
-      _broker.logInfo('[AgwpeServer] Client $clientId disconnected');
+      _broker.logInfo('[AGWPE 服务器] 客户端 $clientId 已断开');
       onClientDisconnected?.call(clientId);
     }
   }

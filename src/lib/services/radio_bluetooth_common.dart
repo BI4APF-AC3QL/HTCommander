@@ -69,17 +69,17 @@ Future<List<DiscoveredDevice>> _findCompatibleDevicesClassic(
   try {
     final paired = await BluetoothClassicMacOS.instance.getPairedDevices();
     service._broker.logInfo(
-      '[BT-Classic] ${paired.length} paired device(s) reported by OS',
+      '[经典蓝牙] 操作系统报告了 ${paired.length} 个已配对设备',
     );
     for (final d in paired) {
       service._broker.logInfo(
-        '[BT-Classic]   paired: "${d.name}" (${d.address}) '
-        'connected=${d.isConnected} uuids=${d.serviceUuids}',
+        '[经典蓝牙]   已配对：“${d.name}”（${d.address}）'
+        '，已连接=${d.isConnected}，服务 UUID=${d.serviceUuids}',
       );
     }
   } catch (e) {
     service._broker.logError(
-      '[BT-Classic] Failed to enumerate paired devices: $e',
+      '[经典蓝牙] 枚举已配对设备失败：$e',
     );
   }
 
@@ -87,7 +87,7 @@ Future<List<DiscoveredDevice>> _findCompatibleDevicesClassic(
     final classicDevices = await BluetoothClassicMacOS.instance
         .findCompatibleDevices();
     service._broker.logInfo(
-      '[BT-Classic] ${classicDevices.length} compatible radio(s) identified',
+      '[经典蓝牙] 已识别出 ${classicDevices.length} 部兼容电台',
     );
 
     for (final device in classicDevices) {
@@ -103,7 +103,7 @@ Future<List<DiscoveredDevice>> _findCompatibleDevicesClassic(
     }
   } catch (e) {
     service._broker.logError(
-      '[BT-Classic] Error finding compatible devices: $e',
+      '[经典蓝牙] 查找兼容设备时出错：$e',
     );
   }
 
@@ -178,7 +178,7 @@ Future<List<DiscoveredDevice>> _findCompatibleDevicesBle(
       }
     }
   } catch (e) {
-    service._broker.logError('[BLE] Scan error: $e');
+    service._broker.logError('[BLE] 扫描错误：$e');
   } finally {
     await FlutterBluePlus.stopScan();
   }
@@ -329,7 +329,7 @@ Future<int?> _connectToRadioClassicImpl(
     return deviceId;
   } catch (e) {
     service._broker.logError(
-      '[BT-Classic] Classic connect flow threw for $macAddress: $e',
+      '[经典蓝牙] 设备 $macAddress 连接流程异常：$e',
     );
     return null;
   }

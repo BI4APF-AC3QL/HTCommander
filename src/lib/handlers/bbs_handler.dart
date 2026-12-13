@@ -470,15 +470,15 @@ class Bbs {
         _sessionSend(session, sb.toString());
       } else {
         _broker.logInfo(
-          '[BBS/$_deviceId] CMS relay failed, falling back to local mode',
+          '[BBS/$_deviceId] CMS 中继失败，正在切换到本地模式',
         );
-        _dispatchControl('Winlink gateway unavailable (local mode)');
+        _dispatchControl('Winlink 网关不可用（本地模式）');
         relay.dispose();
         _sendLocalBanner(session);
       }
     } catch (ex) {
-      _broker.logError('[BBS/$_deviceId] CMS relay connect error: $ex');
-      _dispatchControl('Winlink gateway error (local mode)');
+      _broker.logError('[BBS/$_deviceId] CMS 中继连接错误：$ex');
+      _dispatchControl('Winlink 网关出错（本地模式）');
       _sendLocalBanner(session);
     }
   }

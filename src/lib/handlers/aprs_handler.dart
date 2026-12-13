@@ -228,7 +228,7 @@ class AprsHandler {
     final stationId = stationIdInt > 0 ? stationIdInt.toString() : '';
 
     if (callsign.isEmpty) {
-      _broker.logError('Cannot send APRS message: Callsign not configured');
+      _broker.logError('无法发送 APRS 消息：尚未设置呼号');
       return;
     }
 
@@ -256,7 +256,7 @@ class AprsHandler {
     final destAddr = AX25Address.parse(destAddress);
     final srcAddr = AX25Address.parse(srcCallsignWithId);
     if (destAddr == null || srcAddr == null) {
-      _broker.logError('Cannot send APRS message: invalid address');
+      _broker.logError('无法发送 APRS 消息：地址无效');
       return;
     }
     addresses.add(destAddr);
@@ -286,8 +286,7 @@ class AprsHandler {
         aprsChannelId = _getAprsChannelId(messageData.radioDeviceId);
         if (aprsChannelId < 0) {
           _broker.logError(
-            'Cannot send APRS message: No APRS channel found on radio '
-            '${messageData.radioDeviceId}',
+            '无法发送 APRS 消息：电台 ${messageData.radioDeviceId} 上未找到 APRS 频道',
           );
           return;
         }
