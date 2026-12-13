@@ -77,7 +77,8 @@ auto WaitForBluetoothOperation(
     throw winrt::hresult_error(HRESULT_FROM_WIN32(ERROR_TIMEOUT),
                                operation_name);
   }
-  const auto status = operation.wait_for(remaining);
+  const auto timeout = std::chrono::duration_cast<wf::TimeSpan>(remaining);
+  const auto status = operation.wait_for(timeout);
   if (status == wf::AsyncStatus::Completed) return operation.GetResults();
   if (status == wf::AsyncStatus::Error) return operation.GetResults();
   operation.Cancel();
