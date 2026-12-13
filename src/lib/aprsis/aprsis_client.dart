@@ -158,10 +158,11 @@ class AprsIsClient {
   }
 
   /// Sends a raw TNC2 packet line to APRS-IS. No-op on a receive-only login.
-  void sendPacketLine(String tnc2Line) {
-    if (!canTransmit) return;
-    if (_state != AprsIsConnectionState.connected) return;
+  bool sendPacketLine(String tnc2Line) {
+    if (!canTransmit) return false;
+    if (_state != AprsIsConnectionState.connected) return false;
     network.sendLine(tnc2Line);
+    return true;
   }
 
   /// Updates the server-side filter live via a `#filter` command. Passing an

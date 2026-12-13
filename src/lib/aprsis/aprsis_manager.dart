@@ -48,6 +48,7 @@ import '../services/data_broker.dart';
 import '../services/data_broker_client.dart';
 import 'aprsfi_client.dart';
 import 'aprsis_client.dart';
+import 'aprsis_gate_queue.dart';
 import 'aprsis_history_store.dart';
 import 'aprsis_network_io.dart';
 import 'tnc2_codec.dart';
@@ -102,6 +103,10 @@ class AprsIsManager {
 
   /// Callsigns heard on RF recently, mapped to the last time they were heard.
   final Map<String, DateTime> _heardStations = {};
+
+  /// Recent RF packets received during a short APRS-IS reconnect window.
+  /// Entries are flushed only after the server verifies the login.
+  final AprsIsGateQueue _pendingGateUp = AprsIsGateQueue();
 
   /// Append-only on-disk store that lets internet APRS history survive restarts.
   final AprsIsHistoryStore _history = AprsIsHistoryStore();
@@ -561,6 +566,7 @@ class AprsIsManager {
       final shouldEnable = _readEnabled() && callsign.isNotEmpty;
 
       if (!shouldEnable) {
+        _pendingGateUp.clear();
         if (_client != null || _opened) {
           await _closeClient();
           _broker.logInfo('[APRS-IS] Disabled');
@@ -643,6 +649,7 @@ class AprsIsManager {
   Future<void> _closeClient() async {
     _retryTimer?.cancel();
     _generation++; // Invalidate any pending reconnect for the old session.
+    _pendingGateUp.clear(); // Do not replay packets across config changes.
     final client = _client;
     _client = null;
     _opened = false;
@@ -699,6 +706,32 @@ class AprsIsManager {
       data: verified,
       store: false,
     );
+    if (verified) {
+      _flushPendingGateUp();
+    } else if (!_pendingGateUp.isEmpty) {
+      final dropped = _pendingGateUp.length;
+      _pendingGateUp.clear();
+      _broker.logInfo(
+        '[APRS-IS] Dropped $dropped queued RF packet(s): login is read-only.',
+      );
+    }
+  }
+
+  void _flushPendingGateUp() {
+    final client = _client;
+    if (client == null || !client.canTransmit || !client.isVerified) return;
+    final now = DateTime.now();
+    final expired = _pendingGateUp.prune(now);
+    final pending = _pendingGateUp.takeAll(now);
+    var sent = 0;
+    for (final entry in pending) {
+      if (client.sendPacketLine(entry.line)) sent++;
+    }
+    if (sent > 0 || expired > 0) {
+      _broker.logInfo(
+        '[APRS-IS] Reconnect queue: sent $sent, expired $expired RF packet(s).',
+      );
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -872,17 +905,24 @@ class AprsIsManager {
 
     _recordHeard(aprs);
 
-    final client = _client;
-    if (client == null) return;
-    if (client.state != AprsIsConnectionState.connected) return;
-    if (!client.canTransmit || !client.isVerified) return;
+    // APRS-IS disabled means this station is not acting as an IGate.
+    if (!_readEnabled()) return;
     if (!AprsIsClient.shouldGateToInternet(aprs)) return;
 
     final igateCall = _readCallsignWithId();
     if (igateCall.isEmpty) return;
     final line = AprsIsClient.buildGateUpLine(aprs, igateCall);
     if (line == null) return;
-    client.sendPacketLine(line);
+
+    final client = _client;
+    if (client != null && client.sendPacketLine(line)) return;
+
+    final evicted = _pendingGateUp.add(line, DateTime.now());
+    if (evicted) {
+      _broker.logInfo(
+        '[APRS-IS] Reconnect queue full; oldest RF packet was discarded.',
+      );
+    }
   }
 
   void _recordHeard(AprsPacket aprs) {

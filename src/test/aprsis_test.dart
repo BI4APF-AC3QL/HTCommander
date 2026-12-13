@@ -21,6 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:htcommander/aprs/aprs_packet.dart';
 import 'package:htcommander/aprsis/aprsfi_client.dart';
 import 'package:htcommander/aprsis/aprsis_client.dart';
+import 'package:htcommander/aprsis/aprsis_gate_queue.dart';
 import 'package:htcommander/aprsis/tnc2_codec.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -66,6 +67,33 @@ AprsPacket _parseTnc2(String line) {
 }
 
 void main() {
+  group('AprsIsGateQueue', () {
+    test('expires stale RF packets and preserves receive order', () {
+      final queue = AprsIsGateQueue(
+        maxEntries: 4,
+        maxAge: const Duration(seconds: 30),
+      );
+      final now = DateTime.utc(2026, 12, 13);
+      queue.add('one', now);
+      queue.add('two', now.add(const Duration(seconds: 1)));
+
+      final pending = queue.takeAll(now.add(const Duration(seconds: 31)));
+
+      expect(pending.map((entry) => entry.line), ['two']);
+      expect(queue.isEmpty, isTrue);
+    });
+
+    test('keeps the newest entries when capacity is reached', () {
+      final queue = AprsIsGateQueue(maxEntries: 2);
+      final now = DateTime.utc(2026, 12, 13);
+
+      expect(queue.add('one', now), isFalse);
+      expect(queue.add('two', now), isFalse);
+      expect(queue.add('three', now), isTrue);
+      expect(queue.takeAll(now).map((entry) => entry.line), ['two', 'three']);
+    });
+  });
+
   group('AprsFiClient', () {
     test('keeps the earliest identical retransmission', () async {
       final client = MockClient((_) async {
