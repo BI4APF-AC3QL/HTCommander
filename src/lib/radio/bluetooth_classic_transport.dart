@@ -145,7 +145,7 @@ class BluetoothClassicTransport implements RadioTransport {
                 unawaited(disconnect());
               }
             }
-          }, onError: (Object error) => _logError('RX stream error: $error'));
+          }, onError: (Object error) => _logError('接收数据流错误：$error'));
       final success = await BluetoothClassicMacOS.instance.connect(device.id);
 
       if (success &&
@@ -159,14 +159,14 @@ class BluetoothClassicTransport implements RadioTransport {
         await _dataSubscription?.cancel();
         _dataSubscription = null;
         _connectedDevice = null;
-        _logError('Native Classic connect failed for ${device.id}');
+        _logError('经典蓝牙连接失败，设备 ID：${device.id}');
         _updateState(TransportState.disconnected);
         return false;
       }
     } catch (e) {
       await _dataSubscription?.cancel();
       _dataSubscription = null;
-      _logError('Classic connect threw for ${device.id}: $e');
+      _logError('经典蓝牙连接异常，设备 ID：${device.id}：$e');
       _updateState(TransportState.disconnected);
       return false;
     }
@@ -179,14 +179,14 @@ class BluetoothClassicTransport implements RadioTransport {
     _startupBytes = 0;
     if (_connectedDevice == null) return;
 
-    _logInfo('Disconnecting ${_connectedDevice!.id}');
+    _logInfo('正在断开设备 ${_connectedDevice!.id}');
 
     _updateState(TransportState.disconnecting);
 
     try {
       await BluetoothClassicMacOS.instance.disconnect(_connectedDevice!.id);
     } catch (e) {
-      _logError('Disconnect error for ${_connectedDevice!.id}: $e');
+      _logError('断开设备 ${_connectedDevice!.id} 时出错：$e');
     }
 
     _dataSubscription?.cancel();

@@ -74,10 +74,10 @@ class AgwpeServer {
           // Ignore accept errors while running.
         },
       );
-      _broker.logInfo('[AgwpeServer] Started on port $port');
+      _broker.logInfo('[AGWPE 服务器] 已在端口 $port 启动');
       return true;
     } catch (ex) {
-      _broker.logError('[AgwpeServer] Failed to start on port $port: $ex');
+      _broker.logError('[AGWPE 服务器] 无法在端口 $port 启动：$ex');
       _running = false;
       return false;
     }

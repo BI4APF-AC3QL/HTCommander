@@ -241,7 +241,7 @@ class AprsCloudService {
 
       await _ensureFirebase();
       if (_pushToken == null || _pushToken!.isEmpty) {
-        _broker.logError('[APRS-Cloud] No push token; cannot register.');
+        _broker.logError('[APRS-Cloud] 没有推送令牌，无法注册。');
         return;
       }
 
@@ -272,7 +272,7 @@ class AprsCloudService {
       await _register(callsign: callsign, ssid: ssid);
       _startHeartbeat();
     } catch (e) {
-      _broker.logError('[APRS-Cloud] Reconcile failed: $e');
+      _broker.logError('[APRS-Cloud] 同步注册状态失败：$e');
     } finally {
       _reconciling = false;
     }
@@ -349,7 +349,7 @@ class AprsCloudService {
     final resp = await _post('/v1/register', body);
     if (resp == null) return;
     if (resp['error'] != null) {
-      _broker.logError('[APRS-Cloud] Register rejected: ${resp['error']}');
+      _broker.logError('[APRS-Cloud] 注册被服务器拒绝：${resp['error']}');
       return;
     }
 
@@ -722,7 +722,7 @@ class AprsCloudService {
           )
           .timeout(_requestTimeout);
       if (resp.statusCode < 200 || resp.statusCode >= 300) {
-        _broker.logError('[APRS-Cloud] $path -> HTTP ${resp.statusCode}');
+        _broker.logError('[APRS-Cloud] $path 请求失败，HTTP ${resp.statusCode}');
         // Still try to decode an error body for callers to inspect.
       }
       if (resp.body.isEmpty) return <String, Object?>{};
@@ -731,7 +731,7 @@ class AprsCloudService {
           ? decoded
           : (decoded is Map ? decoded.cast<String, Object?>() : null);
     } catch (e) {
-      _broker.logError('[APRS-Cloud] $path failed: $e');
+      _broker.logError('[APRS-Cloud] $path 请求出错：$e');
       return null;
     }
   }
