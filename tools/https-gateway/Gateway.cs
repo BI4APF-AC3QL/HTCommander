@@ -25,7 +25,8 @@ class Gateway : Form {
     const string PayloadHash = "PAYLOAD_HASH";
     readonly string root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "HTCommander-Gateway-Data");
     TextBox log = new TextBox(); Label status = new Label(); Button start = new Button(); Button stop = new Button();
-    Process child; bool closing;
+    Process child; bool closing; int healthCheckInFlight; string healthReport="尚未执行检查。";
+    readonly System.Windows.Forms.Timer healthTimer = new System.Windows.Forms.Timer { Interval=5000 };
     NumericUpDown port = new NumericUpDown { Minimum=1024,Maximum=65535,Value=18080,Width=85 };
     static string Hash(string path) { using(var s=File.OpenRead(path)) using(var h=SHA256.Create()) return BitConverter.ToString(h.ComputeHash(s)).Replace("-", "").ToLowerInvariant(); }
     static void VerifyBackend(int backendPort) {
@@ -37,6 +38,38 @@ class Gateway : Form {
                 client.EndConnect(pending);
             } finally { pending.AsyncWaitHandle.Close(); }
         }
+    }
+    static bool ProbeTcp(int probePort) {
+        using(TcpClient client=new TcpClient()) {
+            IAsyncResult pending=client.BeginConnect("127.0.0.1",probePort,null,null);
+            try {
+                if(!pending.AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(1))) return false;
+                client.EndConnect(pending); return true;
+            } catch { return false; }
+            finally { pending.AsyncWaitHandle.Close(); }
+        }
+    }
+    void CheckHealth() {
+        Process snapshot=child;
+        if(snapshot==null || snapshot.HasExited) {
+            healthReport="Gateway 未运行。";
+            status.Text=healthReport;
+            return;
+        }
+        if(Interlocked.CompareExchange(ref healthCheckInFlight,1,0)!=0) return;
+        int backendPort=(int)port.Value;
+        ThreadPool.QueueUserWorkItem(_=> {
+            bool backend=ProbeTcp(backendPort);
+            bool https=ProbeTcp(443);
+            string report;
+            if(!backend) report="Gateway 进程运行中，但 HTCommander 后端 127.0.0.1:"+backendPort+" 不可达。请在电脑启动 HTCommander 并开启网页服务。";
+            else if(!https) report="HTCommander 后端可达，但本机 TCP 443 未监听。请检查 Gateway 日志、443 端口占用及证书启动信息。";
+            else report="HTCommander 后端与本机 TCP 443 均可达；公网 IPv6/手机链路仍需外网实测。";
+            try { BeginInvoke((Action)(()=> {
+                if(!closing && Object.ReferenceEquals(child,snapshot)) { healthReport=report; status.Text=report; }
+                Interlocked.Exchange(ref healthCheckInFlight,0);
+            })); } catch { Interlocked.Exchange(ref healthCheckInFlight,0); }
+        });
     }
     string Prepare() {
         if(!ValidDomain(Domain)) throw new Exception("请填写有效域名，例如 radio.example.com；不含 https://、端口或路径。 / Enter a DNS hostname only.");
@@ -79,7 +112,7 @@ class Gateway : Form {
             child.OutputDataReceived+=(s,e)=>Append(e.Data); child.ErrorDataReceived+=(s,e)=>Append(e.Data);
             child.Exited+=(s,e)=> { if(!closing && IsHandleCreated) try { BeginInvoke((Action)(()=> { status.Text="HTTPS 进程已停止，请检查日志。"; start.Enabled=true; stop.Enabled=false; port.Enabled=true;domain.Enabled=true; })); } catch {} };
             child.Start(); child.BeginOutputReadLine(); child.BeginErrorReadLine();
-            status.Text="HTTPS 进程运行中；证书与外网连通性请查看日志并用手机验证。";
+            status.Text="Gateway 已启动，正在检查后端与本机 HTTPS 监听。";
             start.Enabled=false; stop.Enabled=true; port.Enabled=false;domain.Enabled=false;
             Append("启动入口 https://"+Domain+" → 127.0.0.1:"+port.Value);
         } catch(Exception ex) { Append(ex.Message); status.Text="启动失败："+ex.Message; start.Enabled=true; stop.Enabled=false; port.Enabled=true;domain.Enabled=true; }
@@ -109,9 +142,11 @@ class Gateway : Form {
         var visit=new Button { Text="打开访问地址",AutoSize=true };visit.Click+=(s,e)=>Open("https://"+Domain);buttons.Controls.Add(visit);
         var copy=new Button { Text="复制 HTTPS 地址",AutoSize=true };copy.Click+=(s,e)=>Clipboard.SetText("https://"+Domain);buttons.Controls.Add(copy);
         var logs=new Button { Text="打开数据目录",AutoSize=true };logs.Click+=(s,e)=> { Directory.CreateDirectory(root); Open(root); };buttons.Controls.Add(logs);
+        var copyDiag=new Button { Text="复制诊断",AutoSize=true };copyDiag.Click+=(s,e)=>Clipboard.SetText("域名: "+Domain+Environment.NewLine+"后端端口: "+port.Value+Environment.NewLine+"状态: "+healthReport+Environment.NewLine+"日志目录: "+root);buttons.Controls.Add(copyDiag);
         layout.Controls.Add(buttons,0,2);status.Dock=DockStyle.Fill;status.Text="填写域名和后端端口，点击启动入口。";layout.Controls.Add(status,0,3);
         log.Multiline=true; log.ReadOnly=true;log.ScrollBars=ScrollBars.Both;log.WordWrap=false;log.Dock=DockStyle.Fill;log.Font=new Font("Consolas",9);layout.Controls.Add(log,0,4);Controls.Add(layout);
-        FormClosing+=(s,e)=> { closing=true;StopGateway(); };
+        healthTimer.Tick+=(s,e)=>CheckHealth();healthTimer.Start();
+        FormClosing+=(s,e)=> { closing=true;healthTimer.Stop();StopGateway(); };
     }
     [STAThread] static int Main(string[] args) {
         using(var mutex=new Mutex(false,"Local\\HTCommander-HTTPS-Gateway"+(args.Length>0 && args[0]=="--self-test" ? "-SelfTest-"+Process.GetCurrentProcess().Id : ""))) {
@@ -126,9 +161,11 @@ class Gateway : Form {
                         backend.Start();
                         int backendPort=((IPEndPoint)backend.LocalEndpoint).Port;
                         VerifyBackend(backendPort);
+                        if(!ProbeTcp(backendPort)) return 5;
                         backend.Stop();
                         bool rejected=false;
                         try { VerifyBackend(backendPort); } catch { rejected=true; }
+                        if(ProbeTcp(backendPort)) return 6;
                         if(!rejected) return 4;
                         form.domain.Text="radio.example.com";
                         form.port.Value=18080;

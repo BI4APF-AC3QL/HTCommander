@@ -105,6 +105,7 @@ jobs:
           Phone remote control: Settings > Servers > Phone remote control settings.
           Remote access and PTT are off by default; see PHONE-REMOTE-CONTROL.md.
           HTTPS entry: HTCommander-HTTPS-Gateway.exe; configure your own domain and HTTP port.
+          Gateway checks the local backend and TCP 443 every 5 seconds; use Copy Diagnostics to report failures.
           AGWPE/IMAP remain loopback-only.
           "@ | Set-Content "$buildDir/TEST-BUILD.txt" -Encoding utf8
           $shortSha = $env:BUILD_SHA.Substring(0, 8)
@@ -146,6 +147,7 @@ jobs:
           支持局域网/VPN与HTTPS反向代理；手机麦克风需要HTTPS。远程访问/PTT默认关闭。
           详细步骤见包内 PHONE-REMOTE-CONTROL.md；尚未进行N7500实机远程语音验收。
           包含可配置域名及后端端口的 HTCommander-HTTPS-Gateway.exe；入门见包内 简单配置方法.md。
+          Gateway 每 5 秒检查本机后端与 443 端口；故障时可点“复制诊断”查看状态。
           "@ | Set-Content release-notes.md -Encoding utf8
           gh release create $env:BUILD_TAG $env:BUILD_FILE SHA256SUMS.txt --target $env:BUILD_SHA --title "Windows 测试版 $($env:BUILD_SHA.Substring(0, 8))" --notes-file release-notes.md --prerelease --latest=false
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
