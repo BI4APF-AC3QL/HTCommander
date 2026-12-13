@@ -440,7 +440,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsAllStarNodeHelp =>
-      '主机、IAX 用户名和密钥来自节点的 iax.conf；节点号是您要连接的 AllStarLink 节点。';
+      '主机、IAX 用户名和密钥请填写节点 iax.conf 中对应的值；节点号填写要连接的 AllStarLink 节点号。';
 
   @override
   String get settingsAllStarDeleteNode => '删除节点';
@@ -455,7 +455,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsAllStarAccountIntro =>
-      '使用您的 AllStarLink 门户账户连接到公共 (WT) 节点，无需为每个节点提供凭据。';
+      '使用 AllStarLink 门户账户连接公共 Web Transceiver（WT）节点，无需为每个节点单独填写凭据。';
 
   @override
   String get settingsAllStarAccountForCallsign => '输入您呼号的 AllStarLink 门户账户密码。';
@@ -502,7 +502,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsAllStarHostIntro =>
-      '在无线电和 AllStarLink 网络之间中继音频。请在 allstarlink.org 获取节点号和密码，然后在 Comms 选项卡中将无线电锁定到 AllStarLink。';
+      '在电台与 AllStarLink 网络之间中继音频。请在 allstarlink.org 获取节点号和密码，然后在“通信”选项卡中将电台锁定到 AllStarLink。';
 
   @override
   String get settingsAllStarHostPassword => '节点密码';
@@ -616,7 +616,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get locationPickerHint => '平移并缩放地图，使标记位于您的位置上，然后按“确定”。';
 
   @override
-  String get settingsAprsIntro => '配置用于数据包发送的 APRS 路由路径。';
+  String get settingsAprsIntro => '配置 APRS 数据包的路由路径。';
 
   @override
   String get settingsAprsRoutes => 'APRS 路由';
@@ -626,10 +626,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsAprsIsIntro =>
-      '连接到 APRS-IS 网络，通过互联网发送和接收 APRS 数据包，并在互联网与射频之间转发数据包。';
+      '连接 APRS-IS 网络，通过互联网收发 APRS 数据包，并在互联网与射频之间转发数据包。';
 
   @override
-  String get settingsAprsIsNoCallSign => '在许可证选项卡上设置您的呼号以启用 APRS-IS。';
+  String get settingsAprsIsNoCallSign => '请先在“执照”选项卡中设置呼号，才能启用 APRS-IS。';
 
   @override
   String get settingsAprsIsEnable => '启用 APRS-IS';
@@ -689,28 +689,28 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get settingsAprsIsCenter => '中心（最后的 GPS）';
+  String get settingsAprsIsCenter => '中心位置（最近一次 GPS 定位）';
 
   @override
   String get settingsAprsIsNoPosition => '尚无 GPS 位置';
 
   @override
   String get settingsAprsIsRangeHelp =>
-      '接收距离您最后确认的 GPS 位置（从无线电或串行 GPS 获取）此范围内的 APRS 流量。';
+      '以最近一次确认的 GPS 位置为中心，接收指定范围内的 APRS 数据。位置来自电台或串口 GPS。';
 
   @override
-  String get settingsAprsIsGateToRf => '将互联网消息转发到射频 (IGate)';
+  String get settingsAprsIsGateToRf => '将 APRS-IS 消息转发到射频（IGate）';
 
   @override
   String get settingsAprsIsGateToRfHelp =>
-      '为过去一小时内本地收听到的电台，将来自互联网的消息通过射频发送。需要具有 APRS 频道的无线电。';
+      '将互联网收到的消息通过射频转发给过去一小时内本地收听到的台站。需要连接配置了 APRS 信道的电台。';
 
   @override
   String get settingsAprsCloudNotifications => '推送通知 (aprs.meshcentral.com)';
 
   @override
   String get settingsAprsCloudNotificationsHelp =>
-      '在 aprs.meshcentral.com 服务器上注册，即可将发送到您电台的 APRS 消息作为推送通知接收，即使应用已关闭。需要启用 APRS-IS 并提供有效的通行码。';
+      '在 aprs.meshcentral.com 注册后，即使应用已关闭，也能收到发往本站的 APRS 消息推送。需要启用 APRS-IS 并填写有效的 APRS-IS 密码。';
 
   @override
   String get settingsAprsFiTitle => 'APRS.fi 回填';
@@ -870,7 +870,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsAccount => '账户';
 
   @override
-  String get settingsWinlinkAccountHelp => '基于“许可”标签页中的呼号';
+  String get settingsWinlinkAccountHelp => '根据“执照”选项卡中设置的呼号填写';
 
   @override
   String get settingsPassword => '密码';
@@ -890,7 +890,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsEchoLinkAccount => 'EchoLink 账户';
 
   @override
-  String get settingsEchoLinkAccountHelp => '基于许可证选项卡中的呼号';
+  String get settingsEchoLinkAccountHelp => '根据“执照”选项卡中设置的呼号填写';
 
   @override
   String get settingsEchoLinkPasswordKeepBlank => '留空以保留当前密码。';
@@ -932,7 +932,7 @@ class AppLocalizationsZh extends AppLocalizations {
       '输入 PUBLIC 以使用公共代理。可用的公共代理请参见 www.echolink.org/proxylist.jsp。';
 
   @override
-  String get settingsEchoLinkNoCallSign => '在许可证选项卡中输入您的呼号以启用 EchoLink。';
+  String get settingsEchoLinkNoCallSign => '请先在“执照”选项卡中设置呼号，才能启用 EchoLink。';
 
   @override
   String get settingsEchoLinkTestSuccess => '凭据有效。';

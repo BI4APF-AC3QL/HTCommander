@@ -3,11 +3,11 @@ String loginPage(String csrf, {bool failed = false}) =>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>HTCommander 登录</title><style>body{font:18px system-ui;background:#101827;color:#eef4ff;margin:0;padding:8vh 24px}main{max-width:420px;margin:auto}input,button{box-sizing:border-box;width:100%;font:inherit;padding:14px;margin:12px 0;border-radius:10px}button{background:#67d4bc;border:0}small{color:#aabbd3}</style>
 <main><h1>HTCommander</h1><p>连接 Windows 电台</p>
-${failed ? '<p role="alert">密码错误，请重试 / Incorrect password</p>' : ''}
+${failed ? '<p role="alert">密码错误，请重试</p>' : ''}
 <form method="post" action="/login"><input type="hidden" name="csrf" value="$csrf">
-<label for="password">远程访问密码 / Remote password</label>
+<label for="password">远程访问密码</label>
 <input id="password" name="password" type="password" required autocomplete="current-password" maxlength="1024">
-<button>登录 / Sign in</button></form><small>密码在电脑的远程操控设置中配置。</small></main></html>''';
+<button>登录</button></form><small>密码在电脑的远程操控设置中配置。</small></main></html>''';
 
 const remoteMobilePage = r'''<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -27,7 +27,7 @@ const remoteMobilePage = r'''<!doctype html>
 </main><script>
 'use strict';
 const $=id=>document.getElementById(id);
-let socket,clientId=-1,state={},channels=[],listSignature='',retry=null,stableTimer=null,failed=0,socketGeneration=0,lastMessageAt=0;
+let socket,clientId=-1,state={},channels=[],listSignature='',retry=null,stableTimer=null,failed=0,socketGeneration=0,lastMessageAt=0,lastStateAt=0;
 let audio=null,gain=null,nextAudio=0,listening=false,micStream=null,micNode=null,micSource=null,micMute=null;
 let pressed=false,transmitting=false,micPosition=0,selected=-1,micGeneration=0;
 function notice(text){$('notice').textContent=text||'';}
@@ -35,14 +35,15 @@ function send(op){if(socket&&socket.readyState===WebSocket.OPEN){try{socket.send
 function stopPtt(){pressed=false;transmitting=false;micGeneration++;send({op:'pttStop'});if(micStream)micStream.getTracks().forEach(t=>t.stop());if(micNode)micNode.disconnect();if(micSource)micSource.disconnect();if(micMute)micMute.disconnect();micStream=micNode=micSource=micMute=null;$('ptt').classList.remove('active');$('ptt').textContent='按住讲话';}
 function scheduleReconnect(reason='连接中断'){if(retry||document.hidden||navigator.onLine===false)return;const attempt=Math.min(failed,6);const base=Math.min(30000,1000*Math.pow(2,Math.max(0,attempt-1)));const delay=Math.round(base*(.8+Math.random()*.4));$('connection').textContent=reason+'，'+Math.ceil(delay/1000)+' 秒后重连';retry=setTimeout(()=>{retry=null;open();},delay);}
 async function checkLogin(){try{const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),4000);const response=await fetch('/remote.html?connection-check='+Date.now(),{credentials:'same-origin',cache:'no-store',signal:controller.signal});clearTimeout(timer);if(response.redirected||new URL(response.url).pathname==='/login'){location.replace('/login');}}catch(_) {}}
+function closeDescription(code){return ({1000:'正常关闭',1001:'服务关闭或页面离开',1006:'网络或反向代理中断',4000:'长时间未收到服务数据',4001:'发送失败或页面恢复',4002:'Windows 状态响应超时'})[code]||'服务端关闭连接';}
 function open(){clearTimeout(retry);retry=null;let current;const generation=++socketGeneration;$('connection').textContent='正在连接电脑…';
  try{current=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/websocket.aspx');}catch(_){failed++;scheduleReconnect();return;}
  socket=current;current.binaryType='arraybuffer';
- current.onopen=()=>{if(generation!==socketGeneration)return;lastMessageAt=Date.now();$('connection').textContent='已连接电脑';clearTimeout(stableTimer);stableTimer=setTimeout(()=>{if(generation===socketGeneration&&socket===current&&current.readyState===WebSocket.OPEN)failed=0;},30000);send({op:'state'});if(listening)send('audioon');};
+ current.onopen=()=>{if(generation!==socketGeneration)return;lastMessageAt=lastStateAt=Date.now();$('connection').textContent='已连接电脑';clearTimeout(stableTimer);stableTimer=setTimeout(()=>{if(generation===socketGeneration&&socket===current&&current.readyState===WebSocket.OPEN)failed=0;},30000);send({op:'state'});if(listening)send('audioon');};
  current.onmessage=event=>{if(generation!==socketGeneration)return;lastMessageAt=Date.now();if(typeof event.data!=='string'){playAudio(event.data);return;}
-  if(event.data.startsWith('remote:')){const msg=JSON.parse(event.data.slice(7));if(msg.clientId!==undefined)clientId=msg.clientId;if(msg.error){notice(msg.error);stopPtt();}if(msg.state){state=msg.state;render();}}
+  if(event.data.startsWith('remote:')){const msg=JSON.parse(event.data.slice(7));if(msg.clientId!==undefined)clientId=msg.clientId;if(msg.error){notice(msg.error);stopPtt();}if(msg.state){lastStateAt=Date.now();state=msg.state;render();}}
  };
- current.onclose=event=>{if(generation!==socketGeneration)return;clearTimeout(stableTimer);stableTimer=null;socket=null;stopPtt();state={};render();failed++;scheduleReconnect('连接已断开（代码 '+(event?.code||'未知')+'）');if(failed>=3)void checkLogin();};
+ current.onclose=event=>{if(generation!==socketGeneration)return;clearTimeout(stableTimer);stableTimer=null;socket=null;stopPtt();state={};render();failed++;const code=event?.code||0;scheduleReconnect('连接已断开：'+closeDescription(code)+'（代码 '+(code||'未知')+'）');if(failed>=3)void checkLogin();};
  current.onerror=()=>{if(generation===socketGeneration)try{current.close();}catch(_){scheduleReconnect();}};
 }
 function render(){
@@ -75,11 +76,11 @@ $('volume').onchange=()=>send({op:'volume',value:Number($('volume').value)});
 $('playback').oninput=()=>{if(gain)gain.gain.value=Number($('playback').value);};
 $('listen').onclick=async()=>{try{await context();listening=!listening;send(listening?'audioon':'audiooff');$('listen').textContent=listening?'停止收听':'开启收听';if(!listening&&audio)gain.gain.value=0;else if(gain)gain.gain.value=Number($('playback').value);}catch(error){notice(error.message);}};
 $('logout').onclick=async()=>{stopPtt();clearTimeout(retry);await fetch('/logout',{method:'POST'});location.href='/login';};
-setInterval(()=>{if(document.hidden||!socket||socket.readyState!==WebSocket.OPEN)return;if(Date.now()-lastMessageAt>45000){try{socket.close(4000,'心跳超时');}catch(_){}return;}if(!send({op:'state'})){try{socket.close(4001,'发送失败');}catch(_){}}},3000);
+setInterval(()=>{if(document.hidden||!socket||socket.readyState!==WebSocket.OPEN)return;if(Date.now()-lastMessageAt>45000){try{socket.close(4000,'心跳超时');}catch(_){}return;}if(Date.now()-lastStateAt>15000){try{socket.close(4002,'Windows 状态响应超时');}catch(_){}return;}if(!send({op:'state'})){try{socket.close(4001,'发送失败');}catch(_){}}},3000);
 function refreshConnection(reason){stopPtt();clearTimeout(retry);retry=null;const previous=socket;if(previous&&previous.readyState<WebSocket.CLOSING){try{previous.close(4001,reason);}catch(_){}}open();}
 window.addEventListener('offline',()=>{stopPtt();$('connection').textContent='网络已断开，等待网络恢复';if(socket&&socket.readyState<WebSocket.CLOSING)try{socket.close(4001,'网络离线');}catch(_){}});
 window.addEventListener('online',()=>refreshConnection('网络已恢复'));
 window.addEventListener('pageshow',event=>{if(event.persisted)refreshConnection('页面已恢复');});
-document.addEventListener('visibilitychange',()=>{if(document.hidden){stopPtt();return;}if(!socket||socket.readyState>=WebSocket.CLOSING){clearTimeout(retry);retry=null;open();}else if(socket.readyState===WebSocket.OPEN){lastMessageAt=Date.now();if(!send({op:'state'}))refreshConnection('页面已恢复');}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){stopPtt();return;}if(!socket||socket.readyState>=WebSocket.CLOSING){clearTimeout(retry);retry=null;open();}else if(socket.readyState===WebSocket.OPEN){lastMessageAt=lastStateAt=Date.now();if(!send({op:'state'}))refreshConnection('页面已恢复');}});
 open();
 </script></body></html>''';

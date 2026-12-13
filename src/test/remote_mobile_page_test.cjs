@@ -99,5 +99,14 @@ const commands = () => socket.sent.filter(v => typeof v === 'string' && v.starts
   windowEvents.pageshow({ persisted: true });
   assert.equal(WebSocket.sockets.length, 3);
   assert.equal(afterNetworkChange.readyState, 3);
-  console.log('Mobile page tests passed: permission cancellation, ownership gating, PCM resampling, background stop, network handoff and BFCache restore.');
+  const afterPageRestore = WebSocket.sockets[2];
+  afterPageRestore.onopen(); update();
+  // Incoming audio or other traffic must not mask a stalled control-state
+  // heartbeat; after 15 seconds without a state response the socket is reset.
+  afterPageRestore.onmessage({ data: new ArrayBuffer(8) });
+  fakeNow += 16_000;
+  heartbeat();
+  assert.equal(afterPageRestore.readyState, 3);
+  assert.match(element('connection').textContent, /Windows 状态响应超时（代码 4002）/);
+  console.log('Mobile page tests passed: permission cancellation, ownership gating, PCM resampling, background stop, network handoff, BFCache restore and state-heartbeat recovery.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
