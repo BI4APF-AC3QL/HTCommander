@@ -32,6 +32,16 @@ jobs:
       CMAKE_BUILD_PARALLEL_LEVEL: '4'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # subosito/flutter-action extracts its Windows SDK archive from Bash and
+      # requires an `unzip` executable on PATH. Hosted Windows images do not
+      # currently include that command by default.
+      - name: Install unzip for Flutter SDK setup
+        shell: pwsh
+        run: |
+          choco install unzip --yes --no-progress
+          Get-Command unzip -ErrorAction Stop | Select-Object -ExpandProperty Source
+
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           channel: stable
