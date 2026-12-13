@@ -1219,7 +1219,7 @@ class BleRadioTransport implements RadioTransport {
         .map((c) => c.uuid.toString().toLowerCase())
         .join(', ');
     _logInfo(
-      '已启用接收轮询备用方式，间隔 ${pollIntervalMs} 毫秒，特征值：$uuids',
+      '已启用接收轮询备用方式，间隔 $pollIntervalMs 毫秒，特征值：$uuids',
     );
   }
 
