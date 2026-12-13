@@ -172,7 +172,7 @@ class WinlinkGatewayService {
         _notifyUpdated();
       }
     } catch (e) {
-      debugPrint('WinlinkGatewayService: failed to load cached directory: $e');
+      debugPrint('Winlink 网关目录服务：加载本地缓存失败：$e');
     }
     unawaited(_maybeAutoUpdate());
   }
@@ -311,11 +311,11 @@ class WinlinkGatewayService {
       );
       if (result == WinlinkUpdateResult.updated) {
         debugPrint(
-          'WinlinkGatewayService: directory updated ($installedVersion).',
+          'Winlink 网关目录服务：目录已更新（$installedVersion）。',
         );
       }
     } catch (e) {
-      debugPrint('WinlinkGatewayService: background refresh failed: $e');
+      debugPrint('Winlink 网关目录服务：后台刷新失败：$e');
     } finally {
       _updating = false;
     }

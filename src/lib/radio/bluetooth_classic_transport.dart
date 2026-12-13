@@ -45,11 +45,11 @@ class BluetoothClassicTransport implements RadioTransport {
   DiscoveredDevice? get connectedDevice => _connectedDevice;
 
   void _logInfo(String msg) {
-    _broker.logInfo('[BT-Classic] $msg');
+    _broker.logInfo('[经典蓝牙] $msg');
   }
 
   void _logError(String msg) {
-    _broker.logError('[BT-Classic] $msg');
+    _broker.logError('[经典蓝牙] $msg');
   }
 
   BluetoothClassicTransport() {

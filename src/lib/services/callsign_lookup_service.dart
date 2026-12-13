@@ -355,7 +355,7 @@ class CallsignLookupService {
         }
       }
     } catch (e) {
-      debugPrint('CallsignLookupService: init failed: $e');
+      debugPrint('呼号查询服务：初始化失败：$e');
     }
   }
 
@@ -408,7 +408,7 @@ class CallsignLookupService {
           await update(source, manifest);
         } catch (e) {
           debugPrint(
-            'CallsignLookupService: auto-update failed for ${source.id}: $e',
+            '呼号查询服务：自动更新 ${source.id} 数据库失败：$e',
           );
         }
       }
@@ -439,7 +439,7 @@ class CallsignLookupService {
     } catch (e) {
       // If connectivity can't be determined, err on the side of not spending
       // the user's mobile data.
-      debugPrint('CallsignLookupService: connectivity check failed: $e');
+      debugPrint('呼号查询服务：检查网络连接失败：$e');
       return false;
     }
   }
@@ -451,7 +451,7 @@ class CallsignLookupService {
     try {
       _dbs[source] = await CallsignDatabase.open(path);
     } catch (e) {
-      debugPrint('CallsignLookupService: failed to open ${source.id} db: $e');
+      debugPrint('呼号查询服务：无法打开 ${source.id} 数据库：$e');
     }
   }
 
@@ -463,7 +463,7 @@ class CallsignLookupService {
       _overlays[source] = await CallsignDatabase.open(path);
     } catch (e) {
       debugPrint(
-        'CallsignLookupService: failed to open ${source.id} overlay: $e',
+        '呼号查询服务：无法打开 ${source.id} 增量数据库：$e',
       );
     }
   }
@@ -481,7 +481,7 @@ class CallsignLookupService {
         [_overlays[source], _dbs[source]],
         callsign,
         onError: (e) => debugPrint(
-          'CallsignLookupService: lookup failed (${source.id}): $e',
+          '呼号查询服务：查询 ${source.id} 数据库失败：$e',
         ),
       );
       if (record != null) {

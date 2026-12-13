@@ -1087,12 +1087,12 @@ class BleRadioTransport implements RadioTransport {
   /// These verbose BLE connection diagnostics are intentionally kept out of
   /// the user-facing Debug tab to avoid cluttering it (especially on web).
   void _logInfo(String msg) {
-    debugPrint('BleRadioTransport: $msg');
+    debugPrint('蓝牙传输：$msg');
   }
 
   /// Logs an error diagnostic both to the console and the Debug tab.
   void _logError(String msg) {
-    debugPrint('BleRadioTransport: $msg');
+    debugPrint('蓝牙传输：$msg');
     _broker.logError('[BLE] $msg');
   }
 
