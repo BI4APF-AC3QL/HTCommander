@@ -95,6 +95,7 @@ class AprsIsManager {
   int _generation = 0;
 
   Timer? _retryTimer;
+  Timer? _loginTimer;
   Duration _retryDelay = _minRetry;
 
   /// Application version, read once at init for the login line.
@@ -281,8 +282,8 @@ class AprsIsManager {
         (_broker.getValue<int>(0, 'AprsCloudNotifications', 0) ?? 0) == 1) {
       return;
     }
-    final apiKey =
-        (_broker.getValue<String>(0, 'AprsFiApiKey', '') ?? '').trim();
+    final apiKey = (_broker.getValue<String>(0, 'AprsFiApiKey', '') ?? '')
+        .trim();
     final self = _readCallsignWithId();
     if (apiKey.isEmpty || self.isEmpty) return;
     final selfUpper = self.toUpperCase();
@@ -375,7 +376,8 @@ class AprsIsManager {
     // as live APRS-IS traffic. The APRS message info field is a 9-character
     // padded addressee followed by ':' and the message text.
     final paddedAddressee = addressee.padRight(9);
-    final tnc2Line = '$src>APRS,TCPIP*,qAC,APRSFI::$paddedAddressee:'
+    final tnc2Line =
+        '$src>APRS,TCPIP*,qAC,APRSFI::$paddedAddressee:'
         '${msg.message}';
     final ax25 = Tnc2Codec.decode(tnc2Line, time: msg.time);
     if (ax25 == null) return false;
@@ -626,6 +628,17 @@ class AprsIsManager {
       _connectedCallsign = callsign;
       _connectedServer = server;
       _connectedPort = port;
+      _loginTimer?.cancel();
+      _loginTimer = Timer(const Duration(seconds: 15), () {
+        if (gen != _generation ||
+            !_opened ||
+            client.state != AprsIsConnectionState.loggingIn) {
+          return;
+        }
+        _broker.logError('[APRS-IS] 服务器在 15 秒内未确认登录');
+        _onSessionClosed(gen);
+        unawaited(client.close());
+      });
       // Schedule a reconnect if this session drops while still enabled.
       unawaited(client.network.done.then((_) => _onSessionClosed(gen)));
     } catch (e) {
@@ -642,6 +655,7 @@ class AprsIsManager {
 
   Future<void> _closeClient() async {
     _retryTimer?.cancel();
+    _loginTimer?.cancel();
     _generation++; // Invalidate any pending reconnect for the old session.
     final client = _client;
     _client = null;
@@ -662,6 +676,7 @@ class AprsIsManager {
   void _onSessionClosed(int gen) {
     if (gen != _generation) return; // Superseded by a newer session.
     if (!_opened) return;
+    _loginTimer?.cancel();
     _broker.logInfo('[APRS-IS] Connection closed');
     _opened = false;
     _connectedCallsign = null;
@@ -691,6 +706,7 @@ class AprsIsManager {
   }
 
   void _onLogin(bool verified) {
+    _loginTimer?.cancel();
     _retryDelay = _minRetry; // Reset backoff on a successful login.
     _publishState(verified ? 'Connected (verified)' : 'Connected (read-only)');
     _broker.dispatch(
@@ -794,9 +810,11 @@ class AprsIsManager {
     // Only acknowledge messages actually addressed to us (with or without SSID).
     final addressee = messageData.addressee.trim().toUpperCase();
     if (addressee.isEmpty) return;
-    final callsignOnly =
-        (_broker.getValue<String>(0, 'CallSign', '') ?? '').trim().toUpperCase();
-    final isForUs = addressee == localCallsign.toUpperCase() ||
+    final callsignOnly = (_broker.getValue<String>(0, 'CallSign', '') ?? '')
+        .trim()
+        .toUpperCase();
+    final isForUs =
+        addressee == localCallsign.toUpperCase() ||
         (callsignOnly.isNotEmpty && addressee == callsignOnly);
     if (!isForUs) return;
 

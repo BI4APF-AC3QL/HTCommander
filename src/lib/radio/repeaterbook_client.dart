@@ -164,9 +164,12 @@ class RepeaterBookClient {
   };
 
   final http.Client _http;
+  final Duration requestTimeout;
 
-  RepeaterBookClient({http.Client? httpClient})
-      : _http = httpClient ?? http.Client();
+  RepeaterBookClient({
+    http.Client? httpClient,
+    this.requestTimeout = const Duration(seconds: 15),
+  }) : _http = httpClient ?? http.Client();
 
   /// Runs a search. Throws [RepeaterBookException] on HTTP failure (incl. 429).
   Future<List<RepeaterBookResult>> search(
@@ -184,10 +187,9 @@ class RepeaterBookClient {
 
     http.Response resp;
     try {
-      resp = await _http.get(url, headers: {
-        'User-Agent': userAgent,
-        'X-RB-App-Token': token,
-      });
+      resp = await _http
+          .get(url, headers: {'User-Agent': userAgent, 'X-RB-App-Token': token})
+          .timeout(requestTimeout);
     } catch (e) {
       throw RepeaterBookException('Network error contacting RepeaterBook: $e');
     }
@@ -221,8 +223,7 @@ class RepeaterBookClient {
     if (body.trim().isEmpty) return null;
     try {
       final brace = body.indexOf('{');
-      final json =
-          jsonDecode(brace > 0 ? body.substring(brace) : body);
+      final json = jsonDecode(brace > 0 ? body.substring(brace) : body);
       if (json is Map) {
         final code = json['error_code']?.toString();
         final msg = json['message']?.toString();
@@ -251,16 +252,15 @@ class RepeaterBookClient {
           .map((m) => RepeaterBookResult.fromJson(m.cast<String, dynamic>()))
           .toList();
     } catch (e) {
-      throw RepeaterBookException(
-        'Could not parse RepeaterBook response: $e',
-      );
+      throw RepeaterBookException('Could not parse RepeaterBook response: $e');
     }
   }
 
   static String buildUrl(RepeaterBookQuery q) {
     // GMRS is a parameter (stype=gmrs) on the North America export endpoint and
     // is US-only, so always use export.php for it.
-    final base = (q.service == RepeaterBookService.gmrs || _isNorthAmerica(q.country))
+    final base =
+        (q.service == RepeaterBookService.gmrs || _isNorthAmerica(q.country))
         ? _amateurNorthAmerica
         : _amateurRestOfWorld;
 
@@ -283,7 +283,8 @@ class RepeaterBookClient {
   }
 
   static bool _isNorthAmerica(String country) =>
-      country.trim().isEmpty || _northAmerica.contains(country.trim().toLowerCase());
+      country.trim().isEmpty ||
+      _northAmerica.contains(country.trim().toLowerCase());
 
   /// RepeaterBook's `state_id` is the numeric US-state FIPS code (Virginia = 51).
   /// Accepts a full name ("Tennessee") or 2-letter abbreviation ("TN"). A value
@@ -299,35 +300,118 @@ class RepeaterBookClient {
   // US state/territory FIPS codes, keyed (lowercase) by full name and 2-letter
   // abbreviation.
   static const Map<String, String> _usStateFips = {
-    'alabama': '01', 'al': '01', 'alaska': '02', 'ak': '02',
-    'arizona': '04', 'az': '04', 'arkansas': '05', 'ar': '05',
-    'california': '06', 'ca': '06', 'colorado': '08', 'co': '08',
-    'connecticut': '09', 'ct': '09', 'delaware': '10', 'de': '10',
-    'district of columbia': '11', 'dc': '11', 'florida': '12', 'fl': '12',
-    'georgia': '13', 'ga': '13', 'hawaii': '15', 'hi': '15',
-    'idaho': '16', 'id': '16', 'illinois': '17', 'il': '17',
-    'indiana': '18', 'in': '18', 'iowa': '19', 'ia': '19',
-    'kansas': '20', 'ks': '20', 'kentucky': '21', 'ky': '21',
-    'louisiana': '22', 'la': '22', 'maine': '23', 'me': '23',
-    'maryland': '24', 'md': '24', 'massachusetts': '25', 'ma': '25',
-    'michigan': '26', 'mi': '26', 'minnesota': '27', 'mn': '27',
-    'mississippi': '28', 'ms': '28', 'missouri': '29', 'mo': '29',
-    'montana': '30', 'mt': '30', 'nebraska': '31', 'ne': '31',
-    'nevada': '32', 'nv': '32', 'new hampshire': '33', 'nh': '33',
-    'new jersey': '34', 'nj': '34', 'new mexico': '35', 'nm': '35',
-    'new york': '36', 'ny': '36', 'north carolina': '37', 'nc': '37',
-    'north dakota': '38', 'nd': '38', 'ohio': '39', 'oh': '39',
-    'oklahoma': '40', 'ok': '40', 'oregon': '41', 'or': '41',
-    'pennsylvania': '42', 'pa': '42', 'rhode island': '44', 'ri': '44',
-    'south carolina': '45', 'sc': '45', 'south dakota': '46', 'sd': '46',
-    'tennessee': '47', 'tn': '47', 'texas': '48', 'tx': '48',
-    'utah': '49', 'ut': '49', 'vermont': '50', 'vt': '50',
-    'virginia': '51', 'va': '51', 'washington': '53', 'wa': '53',
-    'west virginia': '54', 'wv': '54', 'wisconsin': '55', 'wi': '55',
-    'wyoming': '56', 'wy': '56',
-    'american samoa': '60', 'as': '60', 'guam': '66', 'gu': '66',
-    'northern mariana islands': '69', 'mp': '69', 'puerto rico': '72', 'pr': '72',
-    'virgin islands': '78', 'vi': '78',
+    'alabama': '01',
+    'al': '01',
+    'alaska': '02',
+    'ak': '02',
+    'arizona': '04',
+    'az': '04',
+    'arkansas': '05',
+    'ar': '05',
+    'california': '06',
+    'ca': '06',
+    'colorado': '08',
+    'co': '08',
+    'connecticut': '09',
+    'ct': '09',
+    'delaware': '10',
+    'de': '10',
+    'district of columbia': '11',
+    'dc': '11',
+    'florida': '12',
+    'fl': '12',
+    'georgia': '13',
+    'ga': '13',
+    'hawaii': '15',
+    'hi': '15',
+    'idaho': '16',
+    'id': '16',
+    'illinois': '17',
+    'il': '17',
+    'indiana': '18',
+    'in': '18',
+    'iowa': '19',
+    'ia': '19',
+    'kansas': '20',
+    'ks': '20',
+    'kentucky': '21',
+    'ky': '21',
+    'louisiana': '22',
+    'la': '22',
+    'maine': '23',
+    'me': '23',
+    'maryland': '24',
+    'md': '24',
+    'massachusetts': '25',
+    'ma': '25',
+    'michigan': '26',
+    'mi': '26',
+    'minnesota': '27',
+    'mn': '27',
+    'mississippi': '28',
+    'ms': '28',
+    'missouri': '29',
+    'mo': '29',
+    'montana': '30',
+    'mt': '30',
+    'nebraska': '31',
+    'ne': '31',
+    'nevada': '32',
+    'nv': '32',
+    'new hampshire': '33',
+    'nh': '33',
+    'new jersey': '34',
+    'nj': '34',
+    'new mexico': '35',
+    'nm': '35',
+    'new york': '36',
+    'ny': '36',
+    'north carolina': '37',
+    'nc': '37',
+    'north dakota': '38',
+    'nd': '38',
+    'ohio': '39',
+    'oh': '39',
+    'oklahoma': '40',
+    'ok': '40',
+    'oregon': '41',
+    'or': '41',
+    'pennsylvania': '42',
+    'pa': '42',
+    'rhode island': '44',
+    'ri': '44',
+    'south carolina': '45',
+    'sc': '45',
+    'south dakota': '46',
+    'sd': '46',
+    'tennessee': '47',
+    'tn': '47',
+    'texas': '48',
+    'tx': '48',
+    'utah': '49',
+    'ut': '49',
+    'vermont': '50',
+    'vt': '50',
+    'virginia': '51',
+    'va': '51',
+    'washington': '53',
+    'wa': '53',
+    'west virginia': '54',
+    'wv': '54',
+    'wisconsin': '55',
+    'wi': '55',
+    'wyoming': '56',
+    'wy': '56',
+    'american samoa': '60',
+    'as': '60',
+    'guam': '66',
+    'gu': '66',
+    'northern mariana islands': '69',
+    'mp': '69',
+    'puerto rico': '72',
+    'pr': '72',
+    'virgin islands': '78',
+    'vi': '78',
   };
 
   /// Maps a RepeaterBook row to a radio channel.
@@ -336,7 +420,10 @@ class RepeaterBookClient {
   ///   • RX tone squelch left off (rxSubAudio = 0);
   ///   • name = callsign, else nearest city / landmark, clamped to 10 chars.
   /// Returns null when there is no usable frequency.
-  static RadioChannelInfo? toRadioChannelInfo(RepeaterBookResult r, {int channelId = 0}) {
+  static RadioChannelInfo? toRadioChannelInfo(
+    RepeaterBookResult r, {
+    int channelId = 0,
+  }) {
     int rxHz = _mHzToHz(r.frequency); // you receive on the repeater's output
     int txHz = _mHzToHz(r.inputFreq); // you transmit on the repeater's input
     if (rxHz == 0) rxHz = txHz;
@@ -358,10 +445,10 @@ class RepeaterBookClient {
     String name = r.callsign.isNotEmpty
         ? r.callsign
         : r.nearestCity.isNotEmpty
-            ? r.nearestCity
-            : r.landmark.isNotEmpty
-                ? r.landmark
-                : 'RPT';
+        ? r.nearestCity
+        : r.landmark.isNotEmpty
+        ? r.landmark
+        : 'RPT';
     name = name.trim();
     if (name.length > 10) name = name.substring(0, 10);
 
@@ -412,7 +499,8 @@ class RepeaterBookClient {
     double toRad(double d) => d * math.pi / 180.0;
     final dLat = toRad(lat2 - lat1);
     final dLon = toRad(lon2 - lon1);
-    final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+    final a =
+        math.sin(dLat / 2) * math.sin(dLat / 2) +
         math.cos(toRad(lat1)) *
             math.cos(toRad(lat2)) *
             math.sin(dLon / 2) *

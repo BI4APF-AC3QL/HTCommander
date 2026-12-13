@@ -28,5 +28,8 @@ $selfTest = Start-Process -FilePath $exe -ArgumentList '--self-test' -WindowStyl
 if ($selfTest.ExitCode -ne 0) { throw "Gateway self-test failed: $($selfTest.ExitCode)" }
 $adapted = [IO.File]::ReadAllText((Join-Path $OutputDirectory 'HTCommander-Gateway-Data/self-test.txt'))
 if (-not $adapted.Contains('127.0.0.1:18080') -or -not $adapted.Contains('radio.example.com') -or -not $adapted.Contains('same-origin')) { throw 'Unexpected adapted gateway configuration' }
+$caddyfile = [IO.File]::ReadAllText((Join-Path $OutputDirectory 'HTCommander-Gateway-Data/Caddyfile'))
+if (-not $caddyfile.Contains('auto_https disable_redirects') -or -not $caddyfile.Contains('disable_http_challenge')) { throw 'Gateway must use HTTPS without binding the HTTP redirect or HTTP-01 challenge listener' }
+if ($adapted -match '"listen"\s*:\s*\[\s*"[^"]*:80"') { throw 'Gateway adaptation unexpectedly includes a port-80 listener' }
 Copy-Item (Join-Path $caddyDirectory 'LICENSE') (Join-Path $OutputDirectory 'CADDY-LICENSE.txt')
 Write-Output "Built and verified: $exe"

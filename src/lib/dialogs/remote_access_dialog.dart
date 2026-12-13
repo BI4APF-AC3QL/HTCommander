@@ -40,7 +40,7 @@ class _RemoteAccessDialogState extends State<RemoteAccessDialog> {
     _password = TextEditingController(text: config.password);
     _origin = TextEditingController(text: config.publicOrigin);
     _port = TextEditingController(
-      text: (DataBroker.getValue<int>(0, 'webServerPort', 8080) ?? 8080)
+      text: (DataBroker.getValue<int>(0, 'webServerPort', 18080) ?? 18080)
           .toString(),
     );
     _broker.subscribe(

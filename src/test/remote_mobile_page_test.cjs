@@ -16,7 +16,8 @@ function element(id) {
   });
   return elements.get(id);
 }
-const documentEvents = {}, windowEvents = {};
+const documentEvents = {}, windowEvents = {}, timers = new Map();
+let nextTimer = 0;
 let resolvePermission, stopped = 0, processor;
 const stream = { getTracks: () => [{ stop() { stopped++; } }] };
 const audioNode = () => ({ connect() {}, disconnect() {}, gain: { value: 1 } });
@@ -40,7 +41,9 @@ const context = { document, WebSocket, ArrayBuffer, DataView, Float32Array,
   window: { isSecureContext: true, AudioContext, addEventListener: (name, f) => windowEvents[name] = f },
   location: { protocol: 'https:', host: 'radio.example' },
   navigator: { mediaDevices: { getUserMedia: () => new Promise(r => resolvePermission = r) } },
-  setInterval() {}, setTimeout() {}, clearTimeout() {}, fetch: async () => ({ redirected: false }),
+  setInterval() {},
+  setTimeout(callback, delay) { const id = ++nextTimer; timers.set(id, { callback, delay }); return id; },
+  clearTimeout(id) { timers.delete(id); }, fetch: async () => ({ redirected: false }),
 };
 vm.runInNewContext(script, context);
 const socket = WebSocket.sockets[0];
@@ -78,5 +81,16 @@ const commands = () => socket.sent.filter(v => typeof v === 'string' && v.starts
   assert.equal(commands().at(-1), 'pttStop');
   assert.equal(stopped, 2);
   assert.equal(element('ptt').textContent, '按住讲话');
-  console.log('Mobile page tests passed: permission cancellation, ownership gating, PCM resampling and background stop.');
+  socket.onclose();
+  await wait();
+  assert.match(element('connection').textContent, /1 秒后重试/);
+  const retry = [...timers.entries()].find(([, timer]) => timer.delay === 1000);
+  assert.ok(retry, 'first reconnect delay should be one second');
+  timers.delete(retry[0]); retry[1].callback();
+  const reconnected = WebSocket.sockets[1]; reconnected.onopen();
+  assert.equal(element('connection').textContent, '已连接电脑');
+  reconnected.onclose(); await wait();
+  assert.match(element('connection').textContent, /2 秒后重试/);
+  assert.ok([...timers.values()].some(timer => timer.delay === 2000), 'flapping connection should increase reconnect delay');
+  console.log('Mobile page tests passed: permission cancellation, ownership gating, PCM resampling, background stop and reconnect backoff.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

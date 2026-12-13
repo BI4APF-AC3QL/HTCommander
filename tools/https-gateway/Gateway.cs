@@ -3,9 +3,11 @@ using System.IO;
 using System.IO.Compression;
 using System.Diagnostics;
 using System.Reflection;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+using System.Net.Sockets;
 using System.Windows.Forms;
 using System.Drawing;
 
@@ -26,6 +28,16 @@ class Gateway : Form {
     Process child; bool closing;
     NumericUpDown port = new NumericUpDown { Minimum=1024,Maximum=65535,Value=18080,Width=85 };
     static string Hash(string path) { using(var s=File.OpenRead(path)) using(var h=SHA256.Create()) return BitConverter.ToString(h.ComputeHash(s)).Replace("-", "").ToLowerInvariant(); }
+    static void VerifyBackend(int backendPort) {
+        using(TcpClient client=new TcpClient()) {
+            IAsyncResult pending=client.BeginConnect("127.0.0.1",backendPort,null,null);
+            try {
+                if(!pending.AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(2)))
+                    throw new Exception("无法连接本机 HTCommander 网页服务 127.0.0.1:"+backendPort+"。请先启动 HTCommander、开启网页服务，并确认端口一致。 / Local HTCommander web service is not reachable.");
+                client.EndConnect(pending);
+            } finally { pending.AsyncWaitHandle.Close(); }
+        }
+    }
     string Prepare() {
         if(!ValidDomain(Domain)) throw new Exception("请填写有效域名，例如 radio.example.com；不含 https://、端口或路径。 / Enter a DNS hostname only.");
         Directory.CreateDirectory(root);
@@ -42,7 +54,10 @@ class Gateway : Form {
         string storage=Path.Combine(root,"certificates").Replace("\\","/");
         File.WriteAllText(Path.Combine(root,"backend-port.txt"),port.Value.ToString());
         File.WriteAllText(Path.Combine(root,"gateway-domain.txt"),Domain);
-        File.WriteAllText(Path.Combine(root,"Caddyfile"), "{\n    storage file_system {\n        root \""+storage+"\"\n    }\n}\n"+Domain+" {\n    reverse_proxy 127.0.0.1:"+port.Value+" {\n        header_up Host "+Domain+"\n        header_down Referrer-Policy same-origin\n    }\n}\n",new UTF8Encoding(false));
+        // Windows may reserve port 80 for HTTP.sys even when no application
+        // appears to own it. This gateway uses HTTPS on 443 with ACME TLS-ALPN,
+        // so it must not create Caddy's HTTP redirect listener on port 80.
+        File.WriteAllText(Path.Combine(root,"Caddyfile"), "{\n    auto_https disable_redirects\n    storage file_system {\n        root \""+storage+"\"\n    }\n}\n"+Domain+" {\n    tls {\n        issuer acme {\n            disable_http_challenge\n        }\n    }\n    reverse_proxy 127.0.0.1:"+port.Value+" {\n        header_up Host "+Domain+"\n        header_down Referrer-Policy same-origin\n    }\n}\n",new UTF8Encoding(false));
         return exe;
     }
     void Append(string s) {
@@ -55,6 +70,7 @@ class Gateway : Form {
     void StartGateway() {
         if(child!=null && !child.HasExited) return;
         try {
+            VerifyBackend((int)port.Value);
             string exe=Prepare();
             child=new Process(); child.StartInfo=new ProcessStartInfo(exe,"run --config Caddyfile --adapter caddyfile") {
                 WorkingDirectory=root, UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,RedirectStandardOutput=true
@@ -85,7 +101,7 @@ class Gateway : Form {
         var settings=new FlowLayoutPanel { Dock=DockStyle.Fill };
         settings.Controls.Add(new Label { Text="公网域名 / Domain",AutoSize=true,Padding=new Padding(0,6,0,0) });settings.Controls.Add(domain);
         settings.Controls.Add(new Label { Text="填写自己的域名，例如 radio.example.com",AutoSize=true });layout.Controls.Add(settings,0,0);
-        layout.Controls.Add(new Label { Dock=DockStyle.Fill, Text="1. 域名 A / AAAA 记录指向电台电脑可达的公网地址。\n2. IPv4 路由器映射 TCP 80/443；IPv6 放行入站防火墙。\n3. HTCommander 开启远程网页服务，端口与下方一致，设置密码；\n   外网 HTTPS 地址填写 https://你的域名。\n关闭窗口将停止入口；程序不修改防火墙或发射权限。 / See configuration guide." },0,1);
+        layout.Controls.Add(new Label { Dock=DockStyle.Fill, Text="1. 域名 AAAA 记录指向电台电脑可达的公网 IPv6；删除失效的 A 记录。\n2. 放行入站 TCP 443（IPv4 路由器映射或 IPv6 防火墙）。本程序不监听 TCP 80。\n3. 先启动 HTCommander 网页服务，端口与下方一致，设置登录密码；\n   外网 HTTPS 地址填写 https://你的域名。启动前会检查本机网页端口。\n关闭窗口将停止入口；程序不修改防火墙或发射权限。 / See configuration guide." },0,1);
         var buttons=new FlowLayoutPanel { Dock=DockStyle.Fill };
         buttons.Controls.Add(new Label { Text="后端端口",AutoSize=true,Padding=new Padding(0,6,0,0) });buttons.Controls.Add(port);
         start.Text="启动入口"; stop.Text="停止入口"; stop.Enabled=false;
@@ -106,12 +122,22 @@ class Gateway : Form {
                 using(var form=new Gateway()) {
                     if(args.Length>0 && args[0]=="--self-test") {
                         if(ValidDomain("https://radio.example.com") || ValidDomain("evil.example\n}") || ValidDomain("127.0.0.1") || !ValidDomain("radio.example.com")) return 2;
+                        TcpListener backend=new TcpListener(IPAddress.Loopback,0);
+                        backend.Start();
+                        int backendPort=((IPEndPoint)backend.LocalEndpoint).Port;
+                        VerifyBackend(backendPort);
+                        backend.Stop();
+                        bool rejected=false;
+                        try { VerifyBackend(backendPort); } catch { rejected=true; }
+                        if(!rejected) return 4;
                         form.domain.Text="radio.example.com";
                         form.port.Value=18080;
                         string exe=form.Prepare();
+                        string config=File.ReadAllText(Path.Combine(form.root,"Caddyfile"));
+                        if(!config.Contains("auto_https disable_redirects") || !config.Contains("disable_http_challenge") || !config.Contains("127.0.0.1:18080")) return 3;
                         var p=Process.Start(new ProcessStartInfo(exe,"adapt --config Caddyfile --adapter caddyfile") { WorkingDirectory=form.root,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true });
                         string output=p.StandardOutput.ReadToEnd();string error=p.StandardError.ReadToEnd();p.WaitForExit();
-                        File.WriteAllText(Path.Combine(form.root,"self-test.txt"),"Embedded SHA256: "+Hash(exe)+"\n"+output+"\n"+error);
+                        File.WriteAllText(Path.Combine(form.root,"self-test.txt"),"Embedded SHA256: "+Hash(exe)+"\n"+config+"\n"+output+"\n"+error);
                         int code=p.ExitCode;p.Dispose();return code;
                     }
                     Application.Run(form);

@@ -263,6 +263,32 @@ void main() {
       expect(lines, ['K7VZT>APRS:hello', 'N0CALL>APRS:hi']);
     });
 
+    test(
+      'drops overlong server lines and continues with later packets',
+      () async {
+        final net = _FakeAprsIsNetwork();
+        final client = AprsIsClient(
+          callsign: 'K7VZT',
+          passcode: '-1',
+          softwareName: 'HTCommander',
+          softwareVersion: '1.0',
+          filter: '',
+          network: net,
+        );
+        final lines = <String>[];
+        final diagnostics = <String>[];
+        client.onPacketLine = lines.add;
+        client.onDiagnostic = diagnostics.add;
+
+        await client.open('example.com', 14580);
+        net.serverSend('N0CALL>APRS:${'x' * 2100}\r\nW1AW>APRS:ok\r\n');
+        await Future<void>.delayed(Duration.zero);
+
+        expect(lines, ['W1AW>APRS:ok']);
+        expect(diagnostics, contains(contains('超长服务器数据行')));
+      },
+    );
+
     test('receive-only client never sends packets', () async {
       final net = _FakeAprsIsNetwork();
       final client = AprsIsClient(
@@ -322,10 +348,7 @@ void main() {
     test('gates a message to a locally-heard station down to RF', () {
       final aprs = _parseTnc2('W1AW>APRS,TCPIP*::K7VZT    :Hello{1');
       expect(aprs.messageData.addressee.trim(), 'K7VZT');
-      expect(
-        AprsIsClient.shouldGateToRf(aprs, {'K7VZT'}),
-        isTrue,
-      );
+      expect(AprsIsClient.shouldGateToRf(aprs, {'K7VZT'}), isTrue);
       // Not heard locally -> not gated.
       expect(AprsIsClient.shouldGateToRf(aprs, {'N0ONE'}), isFalse);
     });

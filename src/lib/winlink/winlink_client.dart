@@ -63,7 +63,7 @@ class WinlinkDebugEntry {
 /// The Winlink B2F protocol client. Supports both TCP (telnet to a CMS server)
 /// and X25 (AX.25 session over radio) transports.
 class WinlinkClient {
-  WinlinkClient() {
+  WinlinkClient({this.tcpConnectTimeout = const Duration(seconds: 15)}) {
     _broker = DataBrokerClient();
 
     // Subscribe to broker events to start syncing
@@ -93,6 +93,9 @@ class WinlinkClient {
       callback: _onConnectedRadios,
     );
   }
+
+  /// Maximum time to establish a TCP/TLS socket before reporting failure.
+  final Duration tcpConnectTimeout;
 
   late DataBrokerClient _broker;
   WinlinkTransportType _transportType = WinlinkTransportType.tcp;
@@ -753,11 +756,19 @@ class WinlinkClient {
 
       if (useTls) {
         _stateMessage('Establishing secure connection...');
-        _tcpSocket = await SecureSocket.connect(server, port);
+        _tcpSocket = await SecureSocket.connect(
+          server,
+          port,
+          timeout: tcpConnectTimeout,
+        );
         _broker.logInfo('[WinlinkClient] TLS connection established');
         _stateMessage('Secure connection established.');
       } else {
-        _tcpSocket = await Socket.connect(server, port);
+        _tcpSocket = await Socket.connect(
+          server,
+          port,
+          timeout: tcpConnectTimeout,
+        );
       }
 
       _setConnectionState(WinlinkConnectionState.connected);

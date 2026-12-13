@@ -36,7 +36,16 @@ import 'radio_transport.dart';
 
 /// A [RadioTransport] that bridges to a host HTCommander over a WebSocket.
 class WebSocketRadioTransport implements RadioTransport {
-  WebSocketRadioTransport();
+  WebSocketRadioTransport({
+    this.connectTimeout = const Duration(seconds: 12),
+    this.minReconnectDelay = const Duration(seconds: 2),
+    this.maxReconnectDelay = const Duration(seconds: 30),
+  }) : assert(minReconnectDelay > Duration.zero),
+       assert(maxReconnectDelay >= minReconnectDelay);
+
+  final Duration connectTimeout;
+  final Duration minReconnectDelay;
+  final Duration maxReconnectDelay;
 
   /// The host control message sent once a radio is connected and ready.
   static const String _kWasConnected = 'wasconnected';
@@ -135,10 +144,6 @@ class WebSocketRadioTransport implements RadioTransport {
   /// rateHi]` + PCM). Wired up by [BluetoothService].
   void Function(Uint8List frame)? onAudioFrame;
 
-  /// How long to wait before retrying the socket after it drops or fails to
-  /// open. The session persists across radio comings and goings.
-  static const Duration _reconnectDelay = Duration(seconds: 3);
-
   final _stateController = StreamController<TransportState>.broadcast();
   final _dataController = StreamController<Uint8List>.broadcast();
   final _scanController = StreamController<DiscoveredDevice>.broadcast();
@@ -155,6 +160,9 @@ class WebSocketRadioTransport implements RadioTransport {
 
   /// Pending socket reconnect scheduled after a drop or a failed open.
   Timer? _reconnectTimer;
+  int _generation = 0;
+  int _retryAttempt = 0;
+  Timer? _stableConnectionTimer;
 
   @override
   TransportState get state => _state;
@@ -197,9 +205,10 @@ class WebSocketRadioTransport implements RadioTransport {
     if (_sessionActive) {
       return _state == TransportState.connected;
     }
-    try {
-      Uri.parse(device.id);
-    } catch (_) {
+    final uri = Uri.tryParse(device.id);
+    if (uri == null ||
+        (uri.scheme != 'ws' && uri.scheme != 'wss') ||
+        uri.host.isEmpty) {
       _setState(TransportState.disconnected);
       return false;
     }
@@ -216,30 +225,52 @@ class WebSocketRadioTransport implements RadioTransport {
     if (!_sessionActive) return;
     final device = _connectedDevice;
     if (device == null) return;
+    final generation = ++_generation;
     _cleanupChannel();
     _setState(TransportState.connecting);
     try {
       final channel = WebSocketChannel.connect(Uri.parse(device.id));
       _channel = channel;
-      // `ready` throws if the handshake fails; guard so a failure schedules a
-      // retry rather than propagating.
-      await channel.ready;
+      // `ready` can remain pending when the network silently blackholes the
+      // handshake. Bound it and ignore late completions from an older attempt.
+      await channel.ready.timeout(connectTimeout);
+      if (!_sessionActive ||
+          generation != _generation ||
+          !identical(_channel, channel)) {
+        channel.sink.close();
+        return;
+      }
+      _stableConnectionTimer?.cancel();
+      _stableConnectionTimer = Timer(const Duration(seconds: 30), () {
+        _retryAttempt = 0;
+      });
+      _reconnectTimer?.cancel();
+      _reconnectTimer = null;
       _sub = channel.stream.listen(
         _onMessage,
-        onError: (Object _) => _onSocketClosed(),
-        onDone: _onSocketClosed,
+        onError: (Object _) => _onSocketClosed(generation, channel),
+        onDone: () => _onSocketClosed(generation, channel),
         cancelOnError: false,
       );
     } catch (_) {
-      _cleanupChannel();
-      _scheduleReconnect();
+      if (generation == _generation) {
+        _cleanupChannel();
+        _scheduleReconnect();
+      }
     }
   }
 
   void _scheduleReconnect() {
     if (!_sessionActive) return;
     _reconnectTimer?.cancel();
-    _reconnectTimer = Timer(_reconnectDelay, () {
+    final minimum = minReconnectDelay.inMilliseconds;
+    final maximum = maxReconnectDelay.inMilliseconds;
+    final milliseconds = (minimum * (1 << _retryAttempt)).clamp(
+      minimum,
+      maximum,
+    );
+    _retryAttempt++;
+    _reconnectTimer = Timer(Duration(milliseconds: milliseconds), () {
       if (_sessionActive) unawaited(_openSocket());
     });
   }
@@ -319,7 +350,10 @@ class WebSocketRadioTransport implements RadioTransport {
     // once the host reports a ready radio (`wasconnected`).
   }
 
-  void _onSocketClosed() {
+  void _onSocketClosed(int generation, WebSocketChannel channel) {
+    if (generation != _generation || !identical(_channel, channel)) return;
+    _stableConnectionTimer?.cancel();
+    _stableConnectionTimer = null;
     _cleanupChannel();
     if (!_sessionActive) {
       _setState(TransportState.disconnected);
@@ -337,8 +371,12 @@ class WebSocketRadioTransport implements RadioTransport {
     // Ends the whole browser session. Closing the socket only detaches this
     // client; it deliberately does not tell the host to drop its shared radio.
     _sessionActive = false;
+    _generation++;
+    _stableConnectionTimer?.cancel();
+    _stableConnectionTimer = null;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
+    _retryAttempt = 0;
     _connectedDevice = null;
     _setState(TransportState.disconnecting);
     _cleanupChannel();
@@ -367,6 +405,7 @@ class WebSocketRadioTransport implements RadioTransport {
       channel.sink.add(data);
       return true;
     } catch (_) {
+      _onSocketClosed(_generation, channel);
       return false;
     }
   }
@@ -450,6 +489,9 @@ class WebSocketRadioTransport implements RadioTransport {
   @override
   Future<void> dispose() async {
     _sessionActive = false;
+    _generation++;
+    _stableConnectionTimer?.cancel();
+    _stableConnectionTimer = null;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     _cleanupChannel();
