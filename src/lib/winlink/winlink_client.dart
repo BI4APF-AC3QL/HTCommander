@@ -467,7 +467,7 @@ class WinlinkClient {
     // If we're already waiting for disconnect to complete, don't do anything
     if (_pendingDisconnect) return;
 
-    _broker.logInfo('[WinlinkClient] Disconnecting X25 session');
+    _broker.logInfo('[WinlinkClient] 正在断开 X.25 会话');
 
     if (session.currentState == AX25ConnectionState.connected ||
         session.currentState == AX25ConnectionState.connecting) {
@@ -623,7 +623,7 @@ class WinlinkClient {
         );
         socket.add(utf8.encode(data));
       } catch (ex) {
-        _broker.logError('[WinlinkClient] TCP send error: $ex');
+        _broker.logError('[WinlinkClient] TCP 发送错误：$ex');
         _errorMessage('TCP 发送错误：$ex');
         disconnectTcp();
       }
@@ -639,7 +639,7 @@ class WinlinkClient {
         );
         socket.add(data);
       } catch (ex) {
-        _broker.logError('[WinlinkClient] TCP send error: $ex');
+        _broker.logError('[WinlinkClient] TCP 发送错误：$ex');
         _errorMessage('TCP 发送错误：$ex');
         disconnectTcp();
       }
@@ -857,7 +857,7 @@ class WinlinkClient {
   void disconnectTcp() {
     if (_transportType != WinlinkTransportType.tcp) return;
 
-    _broker.logInfo('[WinlinkClient] Disconnecting TCP');
+    _broker.logInfo('[WinlinkClient] 正在断开 TCP 连接');
     _setConnectionState(WinlinkConnectionState.disconnecting);
     _tcpRunning = false;
     _cleanupTcp();
@@ -1003,7 +1003,7 @@ class WinlinkClient {
             lower.contains('unauthorized') ||
             lower.contains('not authorized');
         if (isError) {
-          _broker.logError('[WinlinkClient] Server error notice: $str');
+          _broker.logError('[WinlinkClient] 服务器错误通知：$str');
           if (serverMsg.isNotEmpty) _errorMessage(serverMsg);
           // Terminal error from the server. Tear the connection down
           // immediately rather than waiting for the server (or the user) to
@@ -1069,7 +1069,7 @@ class WinlinkClient {
             winlinkPassword,
           );
           if (winlinkPassword.isNotEmpty) sb.write(';PR: $authResponse\r');
-          _broker.logInfo('[WinlinkClient] Sending authentication response');
+          _broker.logInfo('[WinlinkClient] 正在发送身份验证响应');
           _stateMessage('正在验证身份…');
         }
 
@@ -1134,11 +1134,11 @@ class WinlinkClient {
 
         if (key == ';PQ:' && winlinkPassword.isNotEmpty) {
           // Winlink Authentication Request
-          _broker.logInfo('[WinlinkClient] Received authentication challenge');
+          _broker.logInfo('[WinlinkClient] 收到身份验证质询');
           _sessionState['WinlinkAuth'] = value;
         } else if (key == 'FS') {
           // Winlink Mail Transfer Approvals ("FS YY")
-          _broker.logInfo('[WinlinkClient] Received proposal response: $value');
+          _broker.logInfo('[WinlinkClient] 收到提案响应：$value');
           if (_sessionState.containsKey('OutMails') &&
               _sessionState.containsKey('OutMailBlocks')) {
             final proposedMails =
@@ -1194,12 +1194,12 @@ class WinlinkClient {
           }
         } else if (key == 'FF') {
           // Winlink Session Close
-          _broker.logInfo('[WinlinkClient] Received FF, session complete');
+          _broker.logInfo('[WinlinkClient] 收到 FF，会话完成');
           _updateEmails();
           _transportSendString('FQ\r');
         } else if (key == 'FC') {
           // Winlink Mail Proposal
-          _broker.logInfo('[WinlinkClient] Received mail proposal: $value');
+          _broker.logInfo('[WinlinkClient] 收到邮件提案：$value');
           final proposals = _sessionState.containsKey('wlMailProp')
               ? _sessionState['wlMailProp'] as List<String>
               : <String>[];
@@ -1328,7 +1328,7 @@ class WinlinkClient {
     final blockBytes = blocks.toBytes();
     final result = WinLinkMail.decodeBlocksToEmail(blockBytes);
     if (result.fail) {
-      _broker.logError('[WinlinkClient] Failed to decode mail $mid');
+      _broker.logError('[WinlinkClient] 邮件 $mid 解码失败');
       _errorMessage('邮件解码失败。');
       return true;
     }
@@ -1348,7 +1348,7 @@ class WinlinkClient {
     // Set the mailbox to Inbox for received mail
     mail.mailbox = 'Inbox';
 
-    _broker.logInfo('[WinlinkClient] Received mail ${mail.mid} for ${mail.to}');
+    _broker.logInfo('[WinlinkClient] 收到邮件 ${mail.mid}，收件人 ${mail.to}');
 
     // Add the received mail to the persistent store using broker event
     _broker.dispatch(deviceId: 0, name: 'MailAdd', data: mail, store: false);
