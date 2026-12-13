@@ -66,6 +66,25 @@ namespace socks  = winrt::Windows::Networking::Sockets;
 namespace strs   = winrt::Windows::Storage::Streams;
 namespace wf     = winrt::Windows::Foundation;
 
+template <typename AsyncOperation>
+auto WaitForBluetoothOperation(
+    AsyncOperation operation,
+    std::chrono::steady_clock::time_point deadline,
+    const wchar_t* operation_name) -> decltype(operation.GetResults()) {
+  const auto remaining = deadline - std::chrono::steady_clock::now();
+  if (remaining <= std::chrono::steady_clock::duration::zero()) {
+    operation.Cancel();
+    throw winrt::hresult_error(HRESULT_FROM_WIN32(ERROR_TIMEOUT),
+                               operation_name);
+  }
+  const auto status = operation.wait_for(remaining);
+  if (status == wf::AsyncStatus::Completed) return operation.GetResults();
+  if (status == wf::AsyncStatus::Error) return operation.GetResults();
+  operation.Cancel();
+  throw winrt::hresult_error(HRESULT_FROM_WIN32(ERROR_TIMEOUT),
+                             operation_name);
+}
+
 // Service UUIDs -----------------------------------------------------------
 
 // SPP / GAIA control channel.
@@ -139,6 +158,7 @@ struct RfcommConn {
   std::mutex write_mutex;
   std::condition_variable write_ready;
   std::deque<WriteRequest> writes;
+  size_t pending_write_bytes = 0;
   std::thread write_thread;
 
   void Stop() {
@@ -150,10 +170,14 @@ struct RfcommConn {
   void QueueWrite(std::vector<uint8_t> data, std::unique_ptr<Result> result) {
     {
       std::lock_guard<std::mutex> lock(write_mutex);
-      if (!running.load() || writes.size() >= 256) {
+      constexpr size_t kMaxPendingWriteBytes = 1024 * 1024;
+      if (!running.load() || writes.size() >= 256 ||
+          pending_write_bytes > kMaxPendingWriteBytes ||
+          data.size() > kMaxPendingWriteBytes - pending_write_bytes) {
         result->Success(flutter::EncodableValue(false));
         return;
       }
+      pending_write_bytes += data.size();
       writes.push_back({std::move(data), std::shared_ptr<Result>(std::move(result))});
     }
     write_ready.notify_one();
@@ -174,6 +198,7 @@ struct RfcommConn {
           if (conn->writes.empty()) break;
           request = std::move(conn->writes.front());
           conn->writes.pop_front();
+          conn->pending_write_bytes -= request.bytes.size();
         }
         bool ok = false;
         if (conn->running.load()) {
@@ -624,9 +649,15 @@ socks::StreamSocket
 BluetoothClassicPlugin::Impl::OpenRfcommSocket(
     uint64_t bt_address,
     std::initializer_list<winrt::guid> service_uuids) {
+  // A broken/out-of-range Bluetooth stack can leave WinRT operations pending
+  // indefinitely. Bound the complete discovery + connect sequence so the Dart
+  // transport can return to Disconnected and offer a clean retry.
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(30);
 
-  auto btDevice = bt::BluetoothDevice::FromBluetoothAddressAsync(bt_address)
-                      .get();
+  auto btDevice = WaitForBluetoothOperation(
+      bt::BluetoothDevice::FromBluetoothAddressAsync(bt_address), deadline,
+      L"Bluetooth device lookup timed out");
   if (!btDevice) {
     throw winrt::hresult_error(E_FAIL, L"Device not found");
   }
@@ -635,10 +666,11 @@ BluetoothClassicPlugin::Impl::OpenRfcommSocket(
 
   for (const auto& uuid : service_uuids) {
     try {
-      auto res = btDevice.GetRfcommServicesForIdAsync(
-                              rfcomm::RfcommServiceId::FromUuid(uuid),
-                              bt::BluetoothCacheMode::Uncached)
-                     .get();
+      auto res = WaitForBluetoothOperation(
+          btDevice.GetRfcommServicesForIdAsync(
+              rfcomm::RfcommServiceId::FromUuid(uuid),
+              bt::BluetoothCacheMode::Uncached),
+          deadline, L"Bluetooth service discovery timed out");
       if (res.Error() == bt::BluetoothError::Success &&
           res.Services().Size() > 0) {
         service = res.Services().GetAt(0);
@@ -649,8 +681,9 @@ BluetoothClassicPlugin::Impl::OpenRfcommSocket(
 
   if (!service) {
     // Last resort: first available RFCOMM service.
-    auto res = btDevice.GetRfcommServicesAsync(bt::BluetoothCacheMode::Uncached)
-                   .get();
+    auto res = WaitForBluetoothOperation(
+        btDevice.GetRfcommServicesAsync(bt::BluetoothCacheMode::Uncached),
+        deadline, L"Bluetooth service enumeration timed out");
     if (res.Error() != bt::BluetoothError::Success ||
         res.Services().Size() == 0) {
       throw winrt::hresult_error(E_FAIL, L"No RFCOMM services found");
@@ -659,12 +692,12 @@ BluetoothClassicPlugin::Impl::OpenRfcommSocket(
   }
 
   socks::StreamSocket sock;
-  sock.ConnectAsync(
-          service.ConnectionHostName(),
-          service.ConnectionServiceName(),
+  WaitForBluetoothOperation(
+      sock.ConnectAsync(
+          service.ConnectionHostName(), service.ConnectionServiceName(),
           socks::SocketProtectionLevel::
-              BluetoothEncryptionAllowNullAuthentication)
-      .get();
+              BluetoothEncryptionAllowNullAuthentication),
+      deadline, L"Bluetooth RFCOMM connection timed out");
   return sock;
 }
 
