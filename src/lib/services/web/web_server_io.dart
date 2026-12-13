@@ -364,7 +364,14 @@ class WebServer {
     _sessionChecks.remove(client.id)?.cancel();
     _clientSessions.remove(client.id);
     if (_clients.remove(client.id) == null) return;
-    _broker.logInfo('[WebServer] WebSocket client ${client.id} disconnected');
+    final closeCode = client._socket.closeCode;
+    final closeReason = client._socket.closeReason;
+    final closeDetails = closeCode == null
+        ? '未收到关闭码，连接异常结束'
+        : '关闭码 $closeCode${closeReason == null ? '' : '：$closeReason'}';
+    _broker.logInfo(
+      '[网页服务] WebSocket 客户端 ${client.id} 已断开：$closeDetails',
+    );
     onClientDisconnected?.call(client);
   }
 

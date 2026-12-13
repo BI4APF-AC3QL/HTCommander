@@ -17,8 +17,8 @@ limitations under the License.
 //
 // iax2_network_io.dart - dart:io implementation of Iax2Network. Binds one UDP
 // socket on an ephemeral local port; IAX2 replies come back to that same port.
-// Host names are resolved once and cached. Not exercised by unit tests (real
-// sockets); the call logic is tested against a fake network.
+// Host names are resolved once and cached. UDP loopback smoke coverage is in
+// tools/udp_network_smoke_test.dart; the call logic uses a fake network.
 //
 
 import 'dart:async';
@@ -29,6 +29,11 @@ import 'iax2_network.dart';
 
 class DartIoIax2Network implements Iax2Network {
   static const Duration _dnsTimeout = Duration(seconds: 5);
+
+  DartIoIax2Network({InternetAddress? bindAddress})
+    : _bindAddress = bindAddress ?? InternetAddress.anyIPv4;
+
+  final InternetAddress _bindAddress;
 
   RawDatagramSocket? _sock;
   StreamSubscription<RawSocketEvent>? _sub;
@@ -49,13 +54,20 @@ class DartIoIax2Network implements Iax2Network {
   @override
   Future<void> open({int bindPort = 0}) async {
     final generation = ++_generation;
-    final RawDatagramSocket sock =
-        await RawDatagramSocket.bind(InternetAddress.anyIPv4, bindPort);
+    final RawDatagramSocket sock = await RawDatagramSocket.bind(
+      _bindAddress,
+      bindPort,
+      reuseAddress: false,
+    );
     if (generation != _generation) {
       sock.close();
       return;
     }
     _sock = sock;
+    // This socket only receives after opening. Disable writable notifications:
+    // on Windows they can be emitted continuously and delay queued UDP reads.
+    sock.writeEventsEnabled = false;
+    sock.readEventsEnabled = true;
     _sub = sock.listen(_onEvent);
   }
 
@@ -63,11 +75,18 @@ class DartIoIax2Network implements Iax2Network {
     if (e != RawSocketEvent.read) return;
     final RawDatagramSocket? sock = _sock;
     if (sock == null) return;
-    final Datagram? dg = sock.receive();
-    if (dg == null) return;
-    _in.add(Iax2Datagram(
-        dg.address.address, dg.port, Uint8List.fromList(dg.data)));
+    while (true) {
+      final Datagram? dg = sock.receive();
+      if (dg == null) return;
+      if (_in.isClosed) continue;
+      _in.add(
+        Iax2Datagram(dg.address.address, dg.port, Uint8List.fromList(dg.data)),
+      );
+    }
   }
+
+  /// Local UDP port selected by the operating system after [open].
+  int? get boundPort => _sock?.port;
 
   @override
   void send(String host, int port, Uint8List data) {
@@ -95,9 +114,10 @@ class DartIoIax2Network implements Iax2Network {
     if (!_resolving.add(host)) return;
     final generation = _generation;
     try {
-      final List<InternetAddress> addrs =
-          await InternetAddress.lookup(host, type: InternetAddressType.IPv4)
-              .timeout(_dnsTimeout);
+      final List<InternetAddress> addrs = await InternetAddress.lookup(
+        host,
+        type: InternetAddressType.IPv4,
+      ).timeout(_dnsTimeout);
       if (addrs.isEmpty) {
         onDiagnostic?.call('DNS lookup for $host returned no IPv4 address');
         return;

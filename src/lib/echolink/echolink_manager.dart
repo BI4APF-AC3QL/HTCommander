@@ -337,6 +337,9 @@ class EchoLinkManager {
         // channel) if EchoLink was online when the app last closed.
         unawaited(_maybeAutoReconnectStation());
       } catch (e) {
+        try {
+          await client.close();
+        } catch (_) {}
         _client = null;
         _appliedNetworkKey = null;
         _publishAvailable(false);
