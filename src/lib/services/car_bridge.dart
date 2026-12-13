@@ -306,7 +306,7 @@ class CarBridge {
       _availableRadios = radios
         ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     } catch (error) {
-      debugPrint('CarBridge: radio scan failed: $error');
+      debugPrint('车载桥接：扫描电台失败：$error');
       _availableRadios = const [];
     } finally {
       _scanningRadios = false;
@@ -344,7 +344,7 @@ class CarBridge {
         data: deviceId,
       );
     } catch (error) {
-      debugPrint('CarBridge: radio connection failed: $error');
+      debugPrint('车载桥接：连接电台失败：$error');
       _radioConnectionErrorId = selected.id;
     } finally {
       _connectingRadioId = '';

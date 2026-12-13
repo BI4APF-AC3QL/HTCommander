@@ -181,7 +181,7 @@ class Iax2Registrar {
       _retransmitTimer?.cancel();
       _retransmitTimer = null;
       _pending = null;
-      onDiagnostic?.call('Registration server did not respond');
+      onDiagnostic?.call('注册服务器未响应');
       _setState(Iax2RegState.failed, detail: 'No response');
       _scheduleRetry();
       return;
@@ -231,7 +231,7 @@ class Iax2Registrar {
     final int methods = ies.getUint(Iax2Ie.authMethods) ?? 0;
     _challenge = ies.getString(Iax2Ie.challenge);
     if ((methods & Iax2AuthMethod.md5) == 0 || _challenge == null) {
-      onDiagnostic?.call('Registration auth method unsupported');
+      onDiagnostic?.call('注册服务器要求的身份验证方式不受支持');
       _setState(Iax2RegState.failed, detail: 'Unsupported auth');
       _scheduleRetry();
       return;
@@ -250,7 +250,7 @@ class Iax2Registrar {
     final int? refresh = ies.getUint(Iax2Ie.refresh);
     final String? addr = _formatApparentAddr(ies.raw(Iax2Ie.apparentAddr));
     onDiagnostic?.call(
-        'Node $nodeNumber registered${addr != null ? ' (seen as $addr)' : ''}');
+        '节点 $nodeNumber 已注册${addr != null ? '（服务器看到的地址：$addr）' : ''}');
     _setState(Iax2RegState.registered, detail: addr);
     final int next = (refresh != null && refresh > 5) ? refresh : refreshSeconds;
     _scheduleRefresh(next);
@@ -259,7 +259,7 @@ class Iax2Registrar {
   void _onRegRej(Iax2FullFrame f) {
     _sendAck(f.timestamp);
     final String? cause = f.parseIes().getString(Iax2Ie.cause);
-    onDiagnostic?.call('Registration rejected${cause != null ? ' ($cause)' : ''}');
+    onDiagnostic?.call('注册被拒绝${cause != null ? '（$cause）' : ''}');
     _setState(Iax2RegState.failed, detail: cause ?? 'Rejected');
     _scheduleRetry();
   }

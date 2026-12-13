@@ -907,7 +907,7 @@ class DataBroker {
     try {
       return jsonEncode(value, toEncodable: _toEncodable);
     } catch (e) {
-      debugPrint('DataBroker: unable to encode value for transport: $e');
+      debugPrint('DataBroker：无法编码传输数据：$e');
       return null;
     }
   }
@@ -919,7 +919,7 @@ class DataBroker {
     try {
       return jsonDecode(payload, reviver: _reviver);
     } catch (e) {
-      debugPrint('DataBroker: unable to decode value from transport: $e');
+      debugPrint('DataBroker：无法解码传输数据：$e');
       return null;
     }
   }
@@ -940,7 +940,7 @@ class DataBroker {
       // No toJson available.
     }
     throw UnsupportedError(
-      'DataBroker: no serializer registered for ${object.runtimeType}',
+      'DataBroker：未为 ${object.runtimeType} 注册序列化器',
     );
   }
 
@@ -974,7 +974,7 @@ class DataBroker {
       );
       await channel.setMethodCallHandler(broker._onHostCall);
     } catch (e) {
-      debugPrint('DataBroker: failed to start host channel: $e');
+      debugPrint('DataBroker：启动主机通信通道失败：$e');
     }
   }
 
@@ -998,7 +998,7 @@ class DataBroker {
       broker._clientInChannel = inChannel;
       await inChannel.setMethodCallHandler(broker._onClientCall);
     } catch (e) {
-      debugPrint('DataBroker: failed to start client channel: $e');
+      debugPrint('DataBroker：启动客户端通信通道失败：$e');
     }
   }
 
@@ -1069,7 +1069,7 @@ class DataBroker {
         await Future<void>.delayed(const Duration(milliseconds: 100));
       }
     }
-    debugPrint('DataBroker: snapshot request timed out');
+    debugPrint('DataBroker：状态快照请求超时');
   }
 
   /// Host handler: services `dispatch` and `snapshot` calls from detached
@@ -1170,7 +1170,7 @@ class DataBroker {
           'from': _selfWindowId,
         })
         .catchError((Object e) {
-          debugPrint('DataBroker: failed to forward dispatch to host: $e');
+          debugPrint('DataBroker：向主机转发指令失败：$e');
           return null;
         });
   }

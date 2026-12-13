@@ -183,7 +183,7 @@ class WinlinkGatewayRelay {
 
       if (trimmed.toLowerCase() == 'callsign :') {
         _broker.logInfo(
-          '[BBS/$_deviceId/Relay] Sending callsign: $_stationCallsign',
+          '[BBS/$_deviceId/Relay] 正在发送呼号：$_stationCallsign',
         );
         sendRaw('$_stationCallsign\r');
         continue;
@@ -198,7 +198,7 @@ class WinlinkGatewayRelay {
       // Capture [WL2K-...] banner
       if (trimmed.startsWith('[WL2K-') && trimmed.endsWith(r'$]')) {
         wl2kBanner = trimmed;
-        _broker.logInfo('[BBS/$_deviceId/Relay] Got WL2K banner: $wl2kBanner');
+        _broker.logInfo('[BBS/$_deviceId/Relay] 收到 WL2K 横幅：$wl2kBanner');
         continue;
       }
 
@@ -206,7 +206,7 @@ class WinlinkGatewayRelay {
       if (trimmed.startsWith(';PQ:')) {
         pqChallenge = trimmed.substring(4).trim();
         _broker.logInfo(
-          '[BBS/$_deviceId/Relay] Got PQ challenge: $pqChallenge',
+          '[BBS/$_deviceId/Relay] 收到 PQ 质询：$pqChallenge',
         );
         continue;
       }

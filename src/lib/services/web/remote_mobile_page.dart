@@ -3,11 +3,11 @@ String loginPage(String csrf, {bool failed = false}) =>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>HTCommander 登录</title><style>body{font:18px system-ui;background:#101827;color:#eef4ff;margin:0;padding:8vh 24px}main{max-width:420px;margin:auto}input,button{box-sizing:border-box;width:100%;font:inherit;padding:14px;margin:12px 0;border-radius:10px}button{background:#67d4bc;border:0}small{color:#aabbd3}</style>
 <main><h1>HTCommander</h1><p>连接 Windows 电台</p>
-${failed ? '<p role="alert">密码错误，请重试 / Incorrect password</p>' : ''}
+${failed ? '<p role="alert">密码错误，请重试。</p>' : ''}
 <form method="post" action="/login"><input type="hidden" name="csrf" value="$csrf">
-<label for="password">远程访问密码 / Remote password</label>
+<label for="password">远程访问密码</label>
 <input id="password" name="password" type="password" required autocomplete="current-password" maxlength="1024">
-<button>登录 / Sign in</button></form><small>密码在电脑的远程操控设置中配置。</small></main></html>''';
+<button>登录</button></form><small>密码在电脑的远程操控设置中配置。</small></main></html>''';
 
 const remoteMobilePage = r'''<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">

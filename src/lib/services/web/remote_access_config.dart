@@ -32,14 +32,14 @@ class RemoteAccessConfig {
         uri.hasQuery ||
         uri.hasFragment ||
         (uri.path.isNotEmpty && uri.path != '/')) {
-      return 'Use an HTTPS origin, e.g. https://radio.example.com';
+      return '请输入 HTTPS 网站源地址，例如 https://radio.example.com';
     }
     return null;
   }
 
   String? get validationError {
     if (!enabled) return null;
-    if (password.length < 12) return 'Use a password of at least 12 characters';
+    if (password.length < 12) return '远程访问密码至少需要 12 个字符';
     return validateOrigin(publicOrigin);
   }
 

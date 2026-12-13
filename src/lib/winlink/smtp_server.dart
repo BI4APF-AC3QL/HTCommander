@@ -63,7 +63,7 @@ class SmtpServer {
       session.close();
     }
     _sessions.clear();
-    _broker.logInfo('[SmtpServer] Stopped');
+    _broker.logInfo('[SMTP 服务器] 已停止');
   }
 
   void removeSession(SmtpSession session) {

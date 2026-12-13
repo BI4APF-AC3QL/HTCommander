@@ -104,7 +104,7 @@ class EchoLinkProxyNetwork implements EchoLinkNetwork {
     _sub = sock.listen(
       _onData,
       onError: (Object e) => _onSocketDown(e),
-      onDone: () => _onSocketDown(const SocketException('Proxy closed')),
+      onDone: () => _onSocketDown(const SocketException('EchoLink 代理已关闭')),
       cancelOnError: true,
     );
     // The proxy is silent on success (no explicit ACK); it only speaks up with a
@@ -113,8 +113,8 @@ class EchoLinkProxyNetwork implements EchoLinkNetwork {
     await opened.future.timeout(
       connectTimeout,
       onTimeout: () {
-        _onSocketDown(TimeoutException('Proxy handshake timed out'));
-        throw _fatalError ?? TimeoutException('Proxy handshake timed out');
+        _onSocketDown(TimeoutException('EchoLink 代理握手超时'));
+        throw _fatalError ?? TimeoutException('EchoLink 代理握手超时');
       },
     );
   }
@@ -148,7 +148,7 @@ class EchoLinkProxyNetwork implements EchoLinkNetwork {
     int? maxBytes,
   }) async {
     if (_state != _ProxyState.connected) {
-      throw StateError('EchoLink proxy not connected');
+      throw StateError('EchoLink 代理尚未连接');
     }
     Object? lastError = _fatalError;
     for (final String server in servers) {
@@ -183,7 +183,7 @@ class EchoLinkProxyNetwork implements EchoLinkNetwork {
         }
       }
     }
-    throw StateError('Directory exchange via proxy failed: $lastError');
+    throw StateError('通过代理交换中继目录失败：$lastError');
   }
 
   @override
@@ -305,7 +305,7 @@ class EchoLinkProxyNetwork implements EchoLinkNetwork {
     if (!ok) {
       if (!op.completer.isCompleted) {
         op.completer.completeError(
-          StateError('Proxy could not reach the directory server'),
+          StateError('代理无法连接中继目录服务器'),
         );
       }
       return;
@@ -349,10 +349,10 @@ class EchoLinkProxyNetwork implements EchoLinkNetwork {
   void _onSystem(Uint8List data) {
     final int code = data.isNotEmpty ? data[0] : 0;
     final String reason = code == echoLinkProxySystemBadPassword
-        ? 'Proxy rejected the password'
+        ? 'EchoLink 代理拒绝了密码'
         : code == echoLinkProxySystemAccessDenied
-        ? 'Proxy denied access to this callsign'
-        : 'Proxy reported an error ($code)';
+        ? 'EchoLink 代理拒绝此呼号的访问'
+        : 'EchoLink 代理返回错误（$code）';
     _onSocketDown(StateError(reason));
   }
 
@@ -381,7 +381,7 @@ class EchoLinkProxyNetwork implements EchoLinkNetwork {
       type: InternetAddressType.IPv4,
     );
     if (addrs.isEmpty) {
-      throw StateError('Could not resolve directory server $host');
+      throw StateError('无法解析中继目录服务器地址 $host');
     }
     return addrs.first.address;
   }

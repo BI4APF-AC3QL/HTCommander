@@ -166,7 +166,7 @@ class Iax2Call {
         Timer.periodic(const Duration(milliseconds: _retransmitMs), (_) => _onRetransmit());
     _connectTimer = Timer(const Duration(milliseconds: _connectTimeoutMs), () {
       if (_state == Iax2CallState.connecting) {
-        _diag('Connect timed out (no ACCEPT/ANSWER)');
+        _diag('连接超时（未收到 ACCEPT/ANSWER）');
         _teardown(Iax2CallState.hungUp);
       }
     });
@@ -263,7 +263,7 @@ class Iax2Call {
     });
     if (drop.isNotEmpty) {
       if (!_hangingUp) {
-        _diag('No ACK after $_maxRetransmits retries; dropping call');
+        _diag('重试 $_maxRetransmits 次仍未收到确认，正在结束呼叫');
       }
       _teardown(Iax2CallState.hungUp);
     }
@@ -371,7 +371,7 @@ class Iax2Call {
         _onReject(f);
         break;
       case Iax2Subclass.inval:
-        _diag('Received INVAL; call no longer valid');
+        _diag('收到 INVAL，呼叫已失效');
         _teardown(Iax2CallState.hungUp);
         break;
       default:
@@ -385,7 +385,7 @@ class Iax2Call {
     final int methods = ies.getUint(Iax2Ie.authMethods) ?? 0;
     final String? challenge = ies.getString(Iax2Ie.challenge);
     if ((methods & Iax2AuthMethod.md5) == 0 || challenge == null) {
-      _diag('AUTHREQ without MD5 support (methods=$methods)');
+      _diag('AUTHREQ 未提供 MD5 身份验证方式（methods=$methods）');
       _sendReject('Unsupported auth method');
       return;
     }
@@ -393,7 +393,7 @@ class Iax2Call {
     rep.addString(Iax2Ie.md5Result, iax2Md5Response(challenge, secret));
     _authSent = true;
     _sendReliable(Iax2FrameType.iax, Iax2Subclass.authRep, ies: rep);
-    _diag('Sent AUTHREP (MD5)');
+    _diag('已发送 AUTHREP（MD5）');
   }
 
   void _onAccept(Iax2FullFrame f) {
@@ -404,7 +404,7 @@ class Iax2Call {
     _decoder.format = _format;
     _acceptReceived = true;
     _sendAck(Iax2Subclass.ack, f.timestamp);
-    _diag('Call accepted, format=${Iax2Format.name(_format)}');
+    _diag('呼叫已接受，语音格式=${Iax2Format.name(_format)}');
     // Some nodes answer immediately; treat ACCEPT as enough to start media if
     // ANSWER is slow, but only mark "up" on ANSWER.
     _startPingKeepalive();
@@ -413,7 +413,7 @@ class Iax2Call {
   void _handleControl(Iax2FullFrame f) {
     switch (f.subclass) {
       case Iax2Control.answer:
-        _diag('Node answered');
+        _diag('节点已应答');
         _connectTimer?.cancel();
         _setState(Iax2CallState.up);
         break;
@@ -421,11 +421,11 @@ class Iax2Call {
         _onHangup(f);
         break;
       case Iax2Control.busy:
-        _diag('Node busy');
+        _diag('节点忙');
         _teardown(Iax2CallState.hungUp);
         break;
       case Iax2Control.congestion:
-        _diag('Network congestion');
+        _diag('网络拥塞');
         _teardown(Iax2CallState.hungUp);
         break;
       default:
@@ -437,7 +437,7 @@ class Iax2Call {
     final String? cause = f.parseIes().getString(Iax2Ie.cause);
     _sendAck(Iax2Subclass.ack, f.timestamp);
     if (cause != null) onHangupCause?.call(cause);
-    _diag('Node hung up${cause != null ? ' ($cause)' : ''}');
+    _diag('节点已挂断${cause != null ? '（$cause）' : ''}');
     _teardown(Iax2CallState.hungUp);
   }
 
@@ -445,12 +445,12 @@ class Iax2Call {
     final String? cause = f.parseIes().getString(Iax2Ie.cause);
     _sendAck(Iax2Subclass.ack, f.timestamp);
     if (cause != null) onHangupCause?.call(cause);
-    _diag('Call rejected${cause != null ? ' ($cause)' : ''}');
+    _diag('呼叫被拒绝${cause != null ? '（$cause）' : ''}');
     // A "No such context/extension" reject means auth succeeded but the node
     // has no dialplan route for us: Web Transceiver access is not enabled there.
     if (cause != null && cause.toLowerCase().contains('no such context')) {
-      _diag('This node has not enabled Web Transceiver access; try a node you '
-          'own with WT enabled in your AllStarLink portal.');
+      _diag('此节点未启用 Web Transceiver 访问；请尝试在 AllStarLink 门户中归属'
+          '于你且已启用 WT 的节点。');
     }
     _teardown(Iax2CallState.hungUp);
   }

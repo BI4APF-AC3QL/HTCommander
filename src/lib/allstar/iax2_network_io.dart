@@ -73,7 +73,7 @@ class DartIoIax2Network implements Iax2Network {
     final InternetAddress? literal = InternetAddress.tryParse(host);
     if (literal != null) {
       _resolved[host] = literal;
-      onDiagnostic?.call('Connecting to ${literal.address}:$port');
+      onDiagnostic?.call('正在连接 ${literal.address}:$port');
       sock.send(data, literal, port);
       return;
     }
@@ -85,15 +85,15 @@ class DartIoIax2Network implements Iax2Network {
       final List<InternetAddress> addrs =
           await InternetAddress.lookup(host, type: InternetAddressType.IPv4);
       if (addrs.isEmpty) {
-        onDiagnostic?.call('DNS lookup for $host returned no IPv4 address');
+        onDiagnostic?.call('DNS 查询 $host 未返回 IPv4 地址');
         return;
       }
       final InternetAddress addr = addrs.first;
       _resolved[host] = addr;
-      onDiagnostic?.call('Resolved $host to ${addr.address}:$port');
+      onDiagnostic?.call('DNS 已将 $host 解析为 ${addr.address}:$port');
       _sock?.send(data, addr, port);
     } catch (e) {
-      onDiagnostic?.call('DNS lookup failed for $host: $e');
+      onDiagnostic?.call('DNS 查询 $host 失败：$e');
     }
   }
 

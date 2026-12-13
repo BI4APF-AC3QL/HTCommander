@@ -143,7 +143,7 @@ EchoLinkProxyParseResult parseEchoLinkProxyMessages(Uint8List buf) {
         (buf[off + 7] << 16) |
         (buf[off + 8] << 24);
     if (len < 0 || len > echoLinkProxyMaxPayloadBytes) {
-      throw FormatException('EchoLink proxy frame exceeds the size limit');
+      throw FormatException('EchoLink 代理数据帧超过大小限制');
     }
     if (buf.length - off - echoLinkProxyHeaderSize < len) {
       break; // Incomplete payload; wait for more bytes.

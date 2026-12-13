@@ -112,13 +112,12 @@ class AprsIsClient {
     _sub = network.incoming.listen(
       _onData,
       onError: (Object e) {
-        onDiagnostic?.call('[APRS-IS] Stream error: $e');
+        onDiagnostic?.call('[APRS-IS] 数据流错误：$e');
       },
     );
     network.sendLine(buildLoginLine());
     onDiagnostic?.call(
-      '[APRS-IS] Connected to $host:$port, logging in as '
-      '$callsign',
+      '[APRS-IS] 已连接到 $host:$port，正在以呼号 $callsign 登录',
     );
   }
 

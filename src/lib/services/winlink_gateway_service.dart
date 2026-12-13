@@ -206,10 +206,10 @@ class WinlinkGatewayService {
     WinlinkDownloadProgress? progress,
   }) async {
     if (!isSupported) {
-      throw StateError('Winlink directory is not supported on this platform');
+      throw StateError('此平台不支持 Winlink 网关目录');
     }
     if (manifest.url.isEmpty) {
-      throw const FormatException('Winlink manifest has no download URL');
+      throw const FormatException('Winlink 清单中没有下载地址');
     }
     final installedRecordsMd5 =
         DataBroker.getValue<String>(deviceId, _recordsMd5Key, '') ?? '';
@@ -222,7 +222,7 @@ class WinlinkGatewayService {
 
     if (manifest.sizeBytes > _maxDatabaseBytes) {
       throw FormatException(
-        'Winlink directory is too large (${manifest.sizeBytes} bytes).',
+        'Winlink 网关目录过大（${manifest.sizeBytes} 字节）。',
       );
     }
     final downloaded = await _fetch(
@@ -234,7 +234,7 @@ class WinlinkGatewayService {
       final got = md5.convert(downloaded).toString();
       if (got != manifest.md5) {
         throw StateError(
-          'Winlink directory MD5 mismatch (expected ${manifest.md5}, got $got)',
+          'Winlink 网关目录 MD5 校验不匹配（预期 ${manifest.md5}，实际 $got）',
         );
       }
     }
@@ -376,11 +376,11 @@ class WinlinkGatewayService {
           .timeout(_requestTimeout);
       if (response.statusCode != 200) {
         throw http.ClientException(
-          'Manifest download failed (${response.statusCode})',
+          '下载 Winlink 清单失败（HTTP ${response.statusCode}）',
         );
       }
       if (response.bodyBytes.length > _maxManifestBytes) {
-        throw const FormatException('Winlink manifest exceeds 1 MiB.');
+        throw const FormatException('Winlink 清单超过 1 MiB。');
       }
       return response.body;
     } finally {
@@ -419,7 +419,7 @@ class WinlinkGatewayService {
       final response = await client.send(request).timeout(_requestTimeout);
       if (response.statusCode != 200) {
         throw http.ClientException(
-          'Download failed (${response.statusCode}) for $url',
+          '下载 Winlink 网关目录失败（HTTP ${response.statusCode}）：$url',
         );
       }
       final total = response.contentLength ?? 0;
@@ -433,7 +433,7 @@ class WinlinkGatewayService {
         received += chunk.length;
         if (received > maxBytes) {
           throw StateError(
-            'Winlink directory exceeded its download size limit ($maxBytes bytes).',
+            'Winlink 网关目录超过下载大小限制（$maxBytes 字节）。',
           );
         }
         progress?.call(received, total);

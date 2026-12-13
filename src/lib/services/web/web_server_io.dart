@@ -48,6 +48,10 @@ class WebSocketClient {
   final int id;
   final WebSocket _socket;
 
+  /// Close details, available after the peer or server closes the socket.
+  int? get closeCode => _socket.closeCode;
+  String? get closeReason => _socket.closeReason;
+
   /// Sends a text frame to this client.
   void sendText(String message) {
     try {
@@ -324,7 +328,7 @@ class WebServer {
             ? utf8.encode(message).length
             : (message is List<int> ? message.length : 0);
         if (size > 65536) {
-          socket.close(WebSocketStatus.messageTooBig, 'Message exceeds 64 KiB');
+          socket.close(WebSocketStatus.messageTooBig, '消息超过 64 KiB 限制');
           return;
         }
         if (message is String) {
@@ -347,7 +351,19 @@ class WebServer {
     _sessionChecks.remove(client.id)?.cancel();
     _clientSessions.remove(client.id);
     if (_clients.remove(client.id) == null) return;
-    _broker.logInfo('[WebServer] WebSocket 客户端 ${client.id} 已断开');
+    final closeDetails = <String>[];
+    final closeCode = client.closeCode;
+    if (closeCode != null) closeDetails.add('关闭码=$closeCode');
+    final closeReason = client.closeReason
+        ?.replaceAll(RegExp(r'[\u0000-\u001F\u007F]'), ' ')
+        .trim();
+    if (closeReason != null && closeReason.isNotEmpty) {
+      closeDetails.add('原因=$closeReason');
+    }
+    final suffix = closeDetails.isEmpty ? '' : '（${closeDetails.join('，')}）';
+    _broker.logInfo(
+      '[WebServer] WebSocket 客户端 ${client.id} 已断开$suffix',
+    );
     onClientDisconnected?.call(client);
   }
 
@@ -367,8 +383,7 @@ class WebServer {
         response.statusCode = HttpStatus.notFound;
         response.headers.contentType = ContentType.text;
         response.write(
-          '404 - Flutter web build not found. Run tools/build_web_app.ps1 or '
-          'place the build under a "web_app" folder next to the app.',
+          '404 - 未找到网页应用。请运行 tools/build_web_app.ps1，或将构建文件放入程序旁的 "web_app" 文件夹。',
         );
         await response.close();
         return;
@@ -440,7 +455,7 @@ class WebServer {
       try {
         response.statusCode = HttpStatus.internalServerError;
         response.headers.contentType = ContentType.text;
-        response.write('500 - Internal Server Error');
+        response.write('500 - 服务器内部错误');
         await response.close();
       } catch (_) {
         // Response already (partly) sent; nothing more to do.
@@ -482,7 +497,7 @@ class WebServer {
     if (_auth.rateLimited(address)) {
       response.statusCode = HttpStatus.tooManyRequests;
       response.headers.set('Retry-After', '60');
-      response.write('Too many login attempts. Retry in one minute.');
+      response.write('登录尝试次数过多，请在一分钟后重试。');
       await response.close();
       return;
     }

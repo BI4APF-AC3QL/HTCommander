@@ -544,7 +544,7 @@ class CallsignLookupService {
         );
       }
       if (response.bodyBytes.length > _maxManifestBytes) {
-        throw const FormatException('Callsign manifest exceeds 1 MiB.');
+        throw const FormatException('呼号数据库清单超过 1 MiB。');
       }
       return response.body;
     } finally {
@@ -564,10 +564,10 @@ class CallsignLookupService {
     CallsignDownloadProgress? progress,
   }) async {
     if (!isSupported) {
-      throw StateError('Callsign lookup is not supported on this platform');
+      throw StateError('此平台不支持呼号查询');
     }
     if (manifest.url.isEmpty) {
-      throw const FormatException('Manifest has no download URL');
+      throw const FormatException('清单中没有下载地址');
     }
 
     // A promotion (or a first install) means the baseline itself moved; pull it
@@ -727,7 +727,7 @@ class CallsignLookupService {
     if (md5hex.isNotEmpty) {
       final digest = md5.convert(bytes).toString();
       if (digest.toLowerCase() != md5hex) {
-        throw const FormatException('Downloaded database failed MD5 check');
+        throw const FormatException('下载的呼号数据库未通过 MD5 校验');
       }
     }
     final dbBytes = compressed ? _extractDatabase(bytes) : bytes;
@@ -845,7 +845,7 @@ class CallsignLookupService {
       final response = await client.send(request).timeout(_requestTimeout);
       if (response.statusCode != 200) {
         throw http.ClientException(
-          'Download failed (${response.statusCode}) for $url',
+          '下载呼号数据库失败（HTTP ${response.statusCode}）：$url',
         );
       }
       final total = response.contentLength ?? 0;
@@ -853,7 +853,7 @@ class CallsignLookupService {
       int received = 0;
       if (expectedSize > _maxDatabaseDownloadBytes) {
         throw FormatException(
-          'Callsign database is too large ($expectedSize bytes).',
+          '呼号数据库过大（$expectedSize 字节）。',
         );
       }
       final maxBytes = expectedSize > 0
@@ -864,7 +864,7 @@ class CallsignLookupService {
         received += chunk.length;
         if (received > maxBytes) {
           throw StateError(
-            'Callsign database exceeded its download size limit ($maxBytes bytes).',
+            '呼号数据库超过下载大小限制（$maxBytes 字节）。',
           );
         }
         progress?.call(received, total);

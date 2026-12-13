@@ -335,7 +335,7 @@ class BluetoothService {
         store: false,
       );
     } catch (e) {
-      _broker.logError('[BT] Failed to parse host radio list: $e');
+      _broker.logError('[蓝牙桥接] 解析主机电台列表失败：$e');
     }
   }
 
@@ -397,7 +397,7 @@ class BluetoothService {
         );
       }
     } catch (e) {
-      _broker.logError('[BT] Failed to parse host history: $e');
+      _broker.logError('[蓝牙桥接] 解析主机历史记录失败：$e');
     }
   }
 
@@ -412,7 +412,7 @@ class BluetoothService {
         }
       });
     } catch (e) {
-      _broker.logError('[BT] Failed to parse host settings: $e');
+      _broker.logError('[蓝牙桥接] 解析主机设置快照失败：$e');
     }
   }
 
@@ -425,7 +425,7 @@ class BluetoothService {
       if (name is! String || !HostBridge.isSyncedSetting(name)) return;
       DataBroker.applyHostDevice0(name, _normalizeSetting(data['value']));
     } catch (e) {
-      _broker.logError('[BT] Failed to parse host setting: $e');
+      _broker.logError('[蓝牙桥接] 解析主机设置更新失败：$e');
     }
   }
 
@@ -478,7 +478,7 @@ class BluetoothService {
         store: false,
       );
     } catch (e) {
-      _broker.logError('[BT] Failed to parse host mail: $e');
+      _broker.logError('[蓝牙桥接] 解析主机邮件列表失败：$e');
     }
   }
 
@@ -521,7 +521,7 @@ class BluetoothService {
         store: false,
       );
     } catch (e) {
-      _broker.logError('[BT] Failed to parse host airplanes: $e');
+      _broker.logError('[蓝牙桥接] 解析主机飞机数据失败：$e');
     }
   }
 

@@ -73,7 +73,7 @@ class BluetoothClassicTransport implements RadioTransport {
           if (connectedAddress == eventAddress) {
             if (event.type == BluetoothClassicEventType.disconnected) {
               _logInfo(
-                'Native disconnect matched active transport $eventAddress',
+                '系统报告断开，匹配到当前传输设备 $eventAddress',
               );
               ++_connectionGeneration;
               _updateState(TransportState.disconnected);

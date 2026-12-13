@@ -225,7 +225,7 @@ Future<Uint8List> downloadMapTile(
   }
   if (response.contentLength case final length? when length > maxBytes) {
     await response.stream.listen(null).cancel();
-    throw StateError('Map tile exceeds the $maxBytes byte limit.');
+    throw StateError('地图瓦片超过大小限制（$maxBytes 字节）。');
   }
 
   final bytes = BytesBuilder(copy: false);
@@ -233,7 +233,7 @@ Future<Uint8List> downloadMapTile(
   await for (final chunk in response.stream.timeout(idleTimeout)) {
     size += chunk.length;
     if (size > maxBytes) {
-      throw StateError('Map tile exceeds the $maxBytes byte limit.');
+      throw StateError('地图瓦片超过大小限制（$maxBytes 字节）。');
     }
     bytes.add(chunk);
   }

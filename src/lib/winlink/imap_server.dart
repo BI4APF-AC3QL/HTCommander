@@ -67,7 +67,7 @@ class ImapServer {
       session.close();
     }
     _sessions.clear();
-    _broker.logInfo('[ImapServer] Stopped');
+    _broker.logInfo('[IMAP 服务器] 已停止');
   }
 
   void removeSession(ImapSession session) {

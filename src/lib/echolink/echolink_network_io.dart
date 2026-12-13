@@ -147,7 +147,7 @@ class DartIoEchoLinkNetwork implements EchoLinkNetwork {
         socket?.destroy();
       }
     }
-    throw StateError('Directory exchange failed: $lastError');
+    throw StateError('中继目录交换失败：$lastError');
   }
 
   @override
