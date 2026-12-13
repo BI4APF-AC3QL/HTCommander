@@ -324,7 +324,7 @@ class AprsIsManager {
       }
 
       if (merged > 0) {
-        _broker.logInfo('[aprs.fi] Backfilled $merged message(s)');
+      _broker.logInfo('[aprs.fi] 已补取 $merged 条历史消息');
       }
     } finally {
       _mergingAprsFi = false;
@@ -565,7 +565,7 @@ class AprsIsManager {
       if (!shouldEnable) {
         if (_client != null || _opened) {
           await _closeClient();
-          _broker.logInfo('[APRS-IS] Disabled');
+          _broker.logInfo('[APRS-IS] 已停用');
         }
         _publishAvailable(false);
         return;
@@ -826,7 +826,7 @@ class AprsIsManager {
     final paddedAddr = senderCallsign.padRight(9);
     final tnc2Line = '$localCallsign>APRS,TCPIP*::$paddedAddr:ack$seqId';
     client.sendPacketLine(tnc2Line);
-    _broker.logInfo('[APRS-IS] Sent ack$seqId to $senderCallsign');
+    _broker.logInfo('[APRS-IS] 已向 $senderCallsign 发送确认 ack$seqId');
   }
 
   void _maybeGateToRf(AprsPacket aprs) {
