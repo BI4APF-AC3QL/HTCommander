@@ -1359,7 +1359,7 @@ class Radio implements FirmwareRadio {
                 ? 0
                 : DateTime.now().difference(connectedAt).inMilliseconds;
             _broker.logInfo(
-              '[Radio $deviceId] 已等待 ${elapsedMs} 毫秒仍未收到数据，'
+              '[Radio $deviceId] 已等待 $elapsedMs 毫秒仍未收到数据，'
               '正在重试初始化命令',
             );
           }
@@ -1385,7 +1385,7 @@ class Radio implements FirmwareRadio {
             }
             _broker.logError(
               '[Radio $deviceId] [WEB-BLE] 已重试 $maxInitRetries 次初始化命令仍未收到数据'
-              '（连接后 ${elapsedMs} 毫秒）',
+              '（连接后 $elapsedMs 毫秒）',
             );
             if (_webBleCompactMode &&
                 _transport?.state == TransportState.connected) {
@@ -2743,7 +2743,7 @@ class Radio implements FirmwareRadio {
             : DateTime.now().difference(connectedAt).inMilliseconds;
         _broker.logInfo(
           '[Radio $deviceId] [WEB-BLE] 收到首个紧凑格式响应 '
-          '（${data.length} 字节，连接后 ${elapsedMs} 毫秒）',
+          '（${data.length} 字节，连接后 $elapsedMs 毫秒）',
         );
       }
     }
@@ -2815,7 +2815,7 @@ class Radio implements FirmwareRadio {
             : DateTime.now().difference(connectedAt).inMilliseconds;
         _broker.logInfo(
           '[Radio $deviceId] [WEB-BLE] 已收到首批数据 '
-          '（${data.length} 字节，连接后 ${elapsedMs} 毫秒）',
+          '（${data.length} 字节，连接后 $elapsedMs 毫秒）',
         );
       }
     }
