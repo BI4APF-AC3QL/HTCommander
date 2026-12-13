@@ -200,9 +200,9 @@ class WinlinkClient {
     // A Winlink station must have a channel configured.
     if (station.channel.isEmpty) {
       _broker.logError(
-        "[WinlinkClient] Channel '' not found on radio $radioId",
+        '[WinlinkClient] 电台 $radioId 上未找到空名称信道',
       );
-      _errorMessage("Channel '' not found on radio.");
+      _errorMessage('电台上未找到空名称信道。');
       return;
     }
 
@@ -226,9 +226,9 @@ class WinlinkClient {
       // If no channel found, report error and don't lock the radio
       if (channelId < 0) {
         _broker.logError(
-          "[WinlinkClient] Channel '${station.channel}' not found on radio $radioId",
+          '[WinlinkClient] 电台 $radioId 上未找到信道“${station.channel}”',
         );
-        _errorMessage("Channel '${station.channel}' not found on radio.");
+        _errorMessage('电台上未找到信道“${station.channel}”。');
         return;
       }
     } else {
@@ -325,8 +325,8 @@ class WinlinkClient {
     final destAddress = AX25Address.getAddress(destCallsign, destStationId);
     final srcAddress = AX25Address.getAddress(myCallsign, myStationId);
     if (destAddress == null || srcAddress == null) {
-      _broker.logError('[WinlinkClient] Failed to build AX25 addresses');
-      _errorMessage('Invalid callsign for AX25 session.');
+      _broker.logError('[WinlinkClient] 无法生成 AX.25 地址');
+      _errorMessage('AX.25 会话的呼号无效。');
       return;
     }
     // Optional digipeater path (e.g. "RELAY-1,WIDE1-1") to reach the station
@@ -413,7 +413,7 @@ class WinlinkClient {
   }
 
   void _onAX25SessionError(AX25Session sender, String error) {
-    _broker.logError('[WinlinkClient] AX25Session error: $error');
+    _broker.logError('[WinlinkClient] AX.25 会话错误：$error');
     // Suppress error reporting while the session is being disconnected. Tearing
     // down a session that has not fully connected (e.g. the user hit Cancel
     // during "Connecting...") legitimately produces "Not connected" errors that
@@ -424,7 +424,7 @@ class WinlinkClient {
         _currentState == WinlinkConnectionState.disconnected) {
       return;
     }
-    _errorMessage('Session error: $error');
+    _errorMessage('会话错误：$error');
   }
 
   /// Unlocks the radio that was locked for Winlink usage.
@@ -751,18 +751,18 @@ class WinlinkClient {
         store: false,
       );
 
-      _broker.logInfo('[WinlinkClient] Connecting TCP to $server:$port');
-      _stateMessage('Connecting to $server...');
+      _broker.logInfo('[WinlinkClient] 正在连接 TCP $server:$port');
+      _stateMessage('正在连接 $server…');
 
       if (useTls) {
-        _stateMessage('Establishing secure connection...');
+        _stateMessage('正在建立安全连接…');
         _tcpSocket = await SecureSocket.connect(
           server,
           port,
           timeout: tcpConnectTimeout,
         );
-        _broker.logInfo('[WinlinkClient] TLS connection established');
-        _stateMessage('Secure connection established.');
+        _broker.logInfo('[WinlinkClient] TLS 安全连接已建立');
+        _stateMessage('安全连接已建立。');
       } else {
         _tcpSocket = await Socket.connect(
           server,
@@ -779,7 +779,7 @@ class WinlinkClient {
         (data) => _processStream(data),
         onError: (Object ex) {
           if (_tcpRunning) {
-            _broker.logError('[WinlinkClient] TCP receive error: $ex');
+            _broker.logError('[WinlinkClient] TCP 接收错误：$ex');
           }
           _handleTcpClosed(error: '$ex');
         },
@@ -791,12 +791,12 @@ class WinlinkClient {
 
       return true;
     } catch (ex) {
-      _broker.logError('[WinlinkClient] TCP connection failed: $ex');
+      _broker.logError('[WinlinkClient] TCP 连接失败：$ex');
       _setConnectionState(WinlinkConnectionState.disconnected);
       _cleanupTcp();
       // A failure to even connect can also be a transient pool issue; retry.
       if (_maybeRetryTcp()) return false;
-      _errorMessage('TCP Connection failed: $ex');
+      _errorMessage('TCP 连接失败：$ex');
       return false;
     }
   }

@@ -165,10 +165,10 @@ class WebServer {
           // Ignore individual request errors while running.
         },
       );
-      _broker.logInfo('[WebServer] Started on port $port');
+      _broker.logInfo('[WebServer] 已在端口 $port 启动');
       return true;
     } catch (ex) {
-      _broker.logError('[WebServer] Failed to start on port $port: $ex');
+      _broker.logError('[WebServer] 无法在端口 $port 启动：$ex');
       _running = false;
       return false;
     }
@@ -191,7 +191,7 @@ class WebServer {
     final listener = _server;
     _server = null;
     await listener?.close(force: true);
-    _broker.logInfo('[WebServer] Stopped');
+    _broker.logInfo('[WebServer] 已停止');
   }
 
   void dispose() {
@@ -302,7 +302,7 @@ class WebServer {
     final client = WebSocketClient(clientId, socket);
     socket.pingInterval = const Duration(seconds: 20);
     _clients[clientId] = client;
-    _broker.logInfo('[WebServer] WebSocket client $clientId connected');
+    _broker.logInfo('[WebServer] WebSocket 客户端 $clientId 已连接');
     onClientConnected?.call(client);
     if (remoteConfig.enabled) {
       final session = _cookie(request, 'htc_bridge');
@@ -347,7 +347,7 @@ class WebServer {
     _sessionChecks.remove(client.id)?.cancel();
     _clientSessions.remove(client.id);
     if (_clients.remove(client.id) == null) return;
-    _broker.logInfo('[WebServer] WebSocket client ${client.id} disconnected');
+    _broker.logInfo('[WebServer] WebSocket 客户端 ${client.id} 已断开');
     onClientDisconnected?.call(client);
   }
 

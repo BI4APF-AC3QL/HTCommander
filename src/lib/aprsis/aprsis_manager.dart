@@ -301,7 +301,7 @@ class AprsIsManager {
         userAgent: userAgent,
       );
       if (!received.ok) {
-        _broker.logInfo('[aprs.fi] Backfill failed: ${received.error}');
+        _broker.logInfo('[aprs.fi] 补取历史数据失败：${received.error}');
         return;
       }
       var merged = 0;
@@ -642,7 +642,7 @@ class AprsIsManager {
       // Schedule a reconnect if this session drops while still enabled.
       unawaited(client.network.done.then((_) => _onSessionClosed(gen)));
     } catch (e) {
-      _broker.logError('[APRS-IS] Connection to $server:$port failed: $e');
+      _broker.logError('[APRS-IS] 连接 $server:$port 失败：$e');
       _client = null;
       _opened = false;
       _connectedCallsign = null;
@@ -677,7 +677,7 @@ class AprsIsManager {
     if (gen != _generation) return; // Superseded by a newer session.
     if (!_opened) return;
     _loginTimer?.cancel();
-    _broker.logInfo('[APRS-IS] Connection closed');
+    _broker.logInfo('[APRS-IS] 连接已断开');
     _opened = false;
     _connectedCallsign = null;
     _connectedServer = null;
@@ -698,7 +698,7 @@ class AprsIsManager {
         _maxRetry.inSeconds,
       ),
     );
-    _broker.logInfo('[APRS-IS] Reconnecting in ${delay.inSeconds}s');
+    _broker.logInfo('[APRS-IS] ${delay.inSeconds} 秒后重新连接');
     _retryTimer = Timer(delay, () {
       if (gen != _generation) return;
       unawaited(_reconcile());

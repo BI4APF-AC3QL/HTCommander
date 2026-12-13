@@ -15,10 +15,10 @@ This refresh starts from a clean clone of upstream `main` at `c5a2b0169deb56d28e
 - [x] Keep map-source selection/custom XYZ routing and offline cache; stream tile responses with a 10-second idle timeout and 4 MiB per-tile limit in both live maps and offline downloads.
 - [x] Review socket-based services: BLE GATT connection/notification setup has finite platform timeouts, EchoLink and AllStar have bounded connect/handshake/API waits, MQTT connect and notification requests have deadlines, and the web server sends WebSocket pings every 20 seconds.
 - [x] Finish edge-case review for EchoLink/AllStar packet-loss recovery, Winlink SMTP/IMAP (not used by the current CMS TCP client), AGWPE queue pressure, MQTT reconnects, and BLE receive/send backpressure.
-- [ ] Review Chinese copy for network settings, failure messages, help pages, and service logs; keep protocol names and identifiers consistent.
+- [ ] Finish the Chinese-copy audit for all network settings, failure messages, help pages, and service logs. This continuation translated the APRS-IS connect/reconnect, WebSocket server lifecycle, and common EchoLink/Winlink connection errors; other legacy service logs remain to be reviewed.
 - [x] Review Simplified Chinese ARB coverage: all 1,176 message keys and placeholders align across nine locales; custom map-source and phone remote settings are Chinese-localized, and new APRS-IS diagnostics are Chinese.
 - [x] Run static analysis and focused APRS-IS, Winlink, map/data-download, WebSocket, mobile page, and remote-login tests; build and validate the Windows HTTPS gateway.
-- [x] Run the full Flutter test suite on the final diff: 428 tests passed. The phone-page JavaScript test passed separately; gateway self-test/configuration validation also passed.
+- [x] Run the full Flutter test suite on the network transport diff: 430 tests passed. The phone-page JavaScript test passed separately; gateway self-test/configuration validation also passed. The later Chinese-log-only diff passed 30 focused Flutter tests, mobile-page Node test, and static analysis.
 - [ ] Inspect CI/package artifacts and complete physical phone, public-network, and N7500 validation when those environments are available.
 - [ ] Validate public DNS, firewall reachability, long-running mobile browser sessions, and N7500 integration on the user's actual network/device when available. No real RF/PTT/beacon tests are part of software validation.
 

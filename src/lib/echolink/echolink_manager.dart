@@ -340,7 +340,7 @@ class EchoLinkManager {
         _client = null;
         _appliedNetworkKey = null;
         _publishAvailable(false);
-        _broker.logError('[EchoLink] Failed to open client: $e');
+        _broker.logError('[EchoLink] 客户端启动失败：$e');
       }
     } finally {
       _reconciling = false;
@@ -460,7 +460,7 @@ class EchoLinkManager {
           '[EchoLink] Auto-reconnecting to ${connectTarget.callsign}...');
       client.connectTo(connectTarget);
     } catch (e) {
-      _broker.logError('[EchoLink] Auto-reconnect failed: $e');
+      _broker.logError('[EchoLink] 自动重连失败：$e');
     }
   }
 
@@ -494,7 +494,7 @@ class EchoLinkManager {
         await client.goOnline();
         await client.refreshStations();
       } catch (e) {
-        _broker.logError('[EchoLink] Go online failed: $e');
+        _broker.logError('[EchoLink] 上线失败：$e');
       }
     }());
   }
@@ -522,7 +522,7 @@ class EchoLinkManager {
         client.disconnect();
         await client.goOnline(status: DirectoryStatus.offline);
       } catch (e) {
-        _broker.logError('[EchoLink] Go offline failed: $e');
+        _broker.logError('[EchoLink] 下线失败：$e');
       }
     }());
   }
@@ -534,7 +534,7 @@ class EchoLinkManager {
       try {
         await client.refreshStations();
       } catch (e) {
-        _broker.logError('[EchoLink] Refresh stations failed: $e');
+        _broker.logError('[EchoLink] 刷新电台列表失败：$e');
       }
     }());
   }
