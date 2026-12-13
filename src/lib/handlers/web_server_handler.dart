@@ -647,7 +647,7 @@ class WebServerHandler {
           'remote:${jsonEncode({'clientId': client.id, 'state': _remote.snapshot(), 'error': error})}',
         );
       } catch (_) {
-        client.sendText('remote:{"error":"Invalid remote control message."}');
+        client.sendText('remote:{"error":"远程控制消息格式无效。"}');
       }
       return;
     }
@@ -657,7 +657,7 @@ class WebServerHandler {
             message.startsWith('winlinksync:') ||
             message == 'disconnect')) {
       client.sendText(
-        'log:Use the mobile remote page for radio controls; host settings stay on Windows.',
+        'log:请使用手机远程控制页面操作电台；主机设置请在 Windows 上调整。',
       );
       return;
     }
@@ -700,8 +700,7 @@ class WebServerHandler {
       case 'connect':
         if (target < 0) {
           client.sendText(
-            'log:No radio connected. Connect a radio from the desktop '
-            'HTCommander application.',
+            'log:尚未连接电台。请先在 Windows 版 HTCommander 中连接电台。',
           );
         } else {
           // Already connected; resend status so the browser fetches state.
@@ -727,7 +726,7 @@ class WebServerHandler {
     if (RemoteAccessConfig.current.enabled &&
         !RemoteRadioController.safeRawCommand(data)) {
       client.sendText(
-        'log:Raw write/TX commands are disabled; use the mobile remote page.',
+        'log:已禁止原始写入和射频发射命令，请使用手机远程控制页面。',
       );
       return;
     }
@@ -763,8 +762,8 @@ class WebServerHandler {
         deviceId: 0,
         name: 'webServerStatus',
         data: ok
-            ? 'Listening on port $_port'
-            : 'Failed to start; check password/port and Debug log',
+            ? '正在监听端口 $_port'
+            : '启动失败；请检查远程访问密码、端口和调试日志',
         store: false,
       );
       if (!ok) {
