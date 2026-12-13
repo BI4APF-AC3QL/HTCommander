@@ -78,7 +78,7 @@ class AllStarPortalService {
           .timeout(const Duration(seconds: 20));
     } catch (e) {
       return AllStarWtAuthResult(
-          success: false, token: '', message: 'Network error: $e');
+          success: false, token: '', message: '网络请求失败：$e');
     }
 
     String token = '';
@@ -99,7 +99,7 @@ class AllStarPortalService {
     final bool success =
         resp.statusCode == 200 && authed && token.isNotEmpty;
     if (!success && message.isEmpty) {
-      message = 'HTTP ${resp.statusCode}';
+      message = 'HTTP 请求失败（状态码 ${resp.statusCode}）';
     }
     return AllStarWtAuthResult(
         success: success, token: token, message: message);

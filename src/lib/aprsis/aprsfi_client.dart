@@ -88,8 +88,8 @@ class AprsFiClient {
   }) async {
     final key = apiKey.trim();
     final dst = dstCallsign.trim();
-    if (key.isEmpty) return AprsFiResult.failure('Missing API key');
-    if (dst.isEmpty) return AprsFiResult.failure('Missing destination callsign');
+    if (key.isEmpty) return AprsFiResult.failure('未设置 API 密钥');
+    if (dst.isEmpty) return AprsFiResult.failure('未设置目标呼号');
 
     final uri = Uri.https('api.aprs.fi', '/api/get', {
       'what': 'msg',
@@ -104,11 +104,11 @@ class AprsFiClient {
       final response = await httpClient
           .get(uri, headers: {'User-Agent': userAgent}).timeout(timeout);
       if (response.statusCode != 200) {
-        return AprsFiResult.failure('HTTP ${response.statusCode}');
+        return AprsFiResult.failure('HTTP 请求失败（状态码 ${response.statusCode}）');
       }
       return _parseResponse(response.body);
     } catch (e) {
-      return AprsFiResult.failure(e.toString());
+      return AprsFiResult.failure('网络请求失败：$e');
     } finally {
       if (ownsClient) httpClient.close();
     }
@@ -120,16 +120,16 @@ class AprsFiClient {
     try {
       decoded = jsonDecode(body);
     } catch (_) {
-      return AprsFiResult.failure('Invalid response');
+      return AprsFiResult.failure('服务器响应格式无效');
     }
-    if (decoded is! Map) return AprsFiResult.failure('Invalid response');
+    if (decoded is! Map) return AprsFiResult.failure('服务器响应格式无效');
 
     final result = decoded['result']?.toString();
     if (result != 'ok') {
       // aprs.fi reports errors in the "description" field.
       final desc = decoded['description']?.toString();
       return AprsFiResult.failure(
-        desc != null && desc.isNotEmpty ? desc : 'aprs.fi request failed',
+        desc != null && desc.isNotEmpty ? 'aprs.fi 返回错误：$desc' : 'aprs.fi 请求失败',
       );
     }
 

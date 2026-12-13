@@ -445,8 +445,7 @@ class _TileLoadLogger {
     if (_fallbackActive) return;
     _fallbackActive = true;
     _log(
-      'Map: the operating system could not verify the OpenStreetMap '
-      'certificate; tiles are now loading using the app\'s bundled CA roots.',
+      '地图：系统无法验证 OpenStreetMap 证书，现改用应用内置的 CA 证书加载地图瓦片。',
       isError: false,
     );
   }
@@ -454,16 +453,14 @@ class _TileLoadLogger {
   void onHttpError(int statusCode) {
     _fail(
       'http:$statusCode',
-      'Map: OpenStreetMap returned HTTP $statusCode for a tile request; '
-          'tiles cannot be shown.',
+      '地图：OpenStreetMap 瓦片请求返回 HTTP $statusCode，无法显示地图。',
     );
   }
 
   void onNetworkError(Object error) {
     _fail(
       'net:$error',
-      'Map: unable to download OpenStreetMap tiles ($error). Check the '
-          'internet connection or firewall.',
+      '地图：无法下载 OpenStreetMap 瓦片（$error）。请检查网络连接或防火墙。',
     );
   }
 

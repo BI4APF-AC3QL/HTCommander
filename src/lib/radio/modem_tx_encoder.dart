@@ -207,7 +207,7 @@ Future<void> _modemTxEncoderIsolateEntry(SendPort hostPort) async {
         pcm = _buildPacketPcm(message, logs);
       }
     } catch (e) {
-      logs.add('Modem TX encode error: $e');
+      logs.add('调制解调器发射编码失败：$e');
       pcm = null;
     }
 

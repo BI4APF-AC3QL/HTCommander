@@ -4,10 +4,12 @@ using System.IO.Compression;
 using System.Diagnostics;
 using System.Reflection;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Net.Sockets;
+using System.Collections.Generic;
 using System.Windows.Forms;
 using System.Drawing;
 
@@ -50,23 +52,41 @@ class Gateway : Form {
             finally { pending.AsyncWaitHandle.Close(); }
         }
     }
+    static bool IsPublicIpv6(IPAddress address) {
+        if(address.AddressFamily!=AddressFamily.InterNetworkV6 || IPAddress.IPv6Loopback.Equals(address) || address.IsIPv6LinkLocal || address.IsIPv6Multicast) return false;
+        byte[] bytes=address.GetAddressBytes();
+        return (bytes[0]&0xe0)==0x20;
+    }
+    static List<IPAddress> LocalPublicIpv6Addresses() {
+        List<IPAddress> result=new List<IPAddress>();
+        foreach(NetworkInterface adapter in NetworkInterface.GetAllNetworkInterfaces()) {
+            if(adapter.OperationalStatus!=OperationalStatus.Up || adapter.NetworkInterfaceType==NetworkInterfaceType.Loopback || adapter.NetworkInterfaceType==NetworkInterfaceType.Tunnel) continue;
+            try {
+                foreach(UnicastIPAddressInformation unicast in adapter.GetIPProperties().UnicastAddresses) {
+                    if(IsPublicIpv6(unicast.Address) && !result.Contains(unicast.Address)) result.Add(unicast.Address);
+                }
+            } catch { }
+        }
+        return result;
+    }
+    static string EvaluateIpv6Dns(IPAddress[] addresses, List<IPAddress> localAddresses) {
+        bool ipv4=false, publicIpv6=false, matched=false;
+        foreach(IPAddress address in addresses) {
+            if(address.AddressFamily==AddressFamily.InterNetwork) ipv4=true;
+            if(IsPublicIpv6(address)) {
+                publicIpv6=true;
+                if(localAddresses.Contains(address)) matched=true;
+            }
+        }
+        if(matched) return "域名 AAAA 已解析，且匹配本机活动网卡上的公网 IPv6。";
+        if(publicIpv6) return "域名有公网 IPv6（AAAA）记录，但与本机活动网卡地址不匹配；记录可能过期或指向其他主机。请核对本机公网 IPv6。";
+        if(ipv4) return "DNS 只有 IPv4 地址，没有 IPv6（AAAA）记录。IPv6-only 网络的手机无法通过此域名找到电脑；请添加指向当前公网 IPv6 的 AAAA 记录。";
+        return "DNS 未解析到可用的 IPv6（AAAA）记录。IPv6-only 网络的手机无法通过此域名找到电脑；请添加指向当前公网 IPv6 的 AAAA 记录。";
+    }
     static string CheckIpv6Dns(string hostname) {
         try {
             IPAddress[] addresses=Dns.GetHostAddresses(hostname);
-            bool ipv4=false;
-            foreach(IPAddress address in addresses) {
-                if(address.AddressFamily==AddressFamily.InterNetworkV6) {
-                    byte[] bytes=address.GetAddressBytes();
-                    bool globalUnicast=(bytes[0]&0xe0)==0x20;
-                    if(globalUnicast && !IPAddress.IsLoopback(address))
-                        return "DNS 已解析到可用的 IPv6 地址（AAAA）。";
-                } else if(address.AddressFamily==AddressFamily.InterNetwork) {
-                    ipv4=true;
-                }
-            }
-            return ipv4
-                ? "DNS 只有 IPv4 地址，没有 IPv6（AAAA）记录。IPv6-only 网络的手机无法通过此域名找到电脑；请添加指向当前公网 IPv6 的 AAAA 记录。"
-                : "DNS 未解析到可用的 IPv6（AAAA）记录。IPv6-only 网络的手机无法通过此域名找到电脑；请添加指向当前公网 IPv6 的 AAAA 记录。";
+            return EvaluateIpv6Dns(addresses,LocalPublicIpv6Addresses());
         } catch(SocketException ex) {
             if(ex.SocketErrorCode==SocketError.HostNotFound || ex.SocketErrorCode==SocketError.NoData)
                 return "域名未解析到任何 IPv4/IPv6 地址。IPv6-only 网络的手机无法连接；请添加指向当前公网 IPv6 的 AAAA 记录。";
@@ -189,6 +209,9 @@ class Gateway : Form {
                 using(var form=new Gateway()) {
                     if(args.Length>0 && args[0]=="--self-test") {
                         if(ValidDomain("https://radio.example.com") || ValidDomain("evil.example\n}") || ValidDomain("127.0.0.1") || !ValidDomain("radio.example.com")) return 2;
+                        IPAddress sample=IPAddress.Parse("2409:8a1e:3b43:4610:62f3:ea36:fcf9:d7c2");
+                        if(!EvaluateIpv6Dns(new IPAddress[]{sample},new List<IPAddress>{sample}).Contains("匹配本机活动网卡")) return 7;
+                        if(!EvaluateIpv6Dns(new IPAddress[]{sample},new List<IPAddress>{IPAddress.Parse("2409:8a1e::1")}).Contains("不匹配")) return 8;
                         TcpListener backend=new TcpListener(IPAddress.Loopback,0);
                         backend.Start();
                         int backendPort=((IPEndPoint)backend.LocalEndpoint).Port;

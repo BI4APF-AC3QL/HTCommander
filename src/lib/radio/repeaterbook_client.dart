@@ -178,7 +178,7 @@ class RepeaterBookClient {
   ) async {
     if (appToken.trim().isEmpty) {
       throw RepeaterBookException(
-        'No RepeaterBook API token — set one in Settings.',
+        '尚未设置 RepeaterBook API 令牌，请在设置中添加。',
       );
     }
     // A pasted token often carries a trailing newline → auth_invalid.
@@ -191,7 +191,7 @@ class RepeaterBookClient {
           .get(url, headers: {'User-Agent': userAgent, 'X-RB-App-Token': token})
           .timeout(requestTimeout);
     } catch (e) {
-      throw RepeaterBookException('Network error contacting RepeaterBook: $e');
+      throw RepeaterBookException('连接 RepeaterBook 失败：$e');
     }
 
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
@@ -201,17 +201,17 @@ class RepeaterBookClient {
       final server = err == null ? '' : ' ($err)';
       if (resp.statusCode == 429) {
         throw RepeaterBookException(
-          'RepeaterBook is rate-limiting — try again shortly.$server',
+          'RepeaterBook 请求过于频繁，请稍后重试。$server',
           rateLimited: true,
         );
       }
       if (resp.statusCode == 401 || resp.statusCode == 403) {
         throw RepeaterBookException(
-          'RepeaterBook rejected the API token$server — check it in Settings.',
+          'RepeaterBook 拒绝了 API 令牌$server，请在设置中检查令牌。',
         );
       }
       throw RepeaterBookException(
-        'RepeaterBook returned HTTP ${resp.statusCode}$server.',
+        'RepeaterBook 请求失败，HTTP ${resp.statusCode}$server。',
       );
     }
 
@@ -252,7 +252,7 @@ class RepeaterBookClient {
           .map((m) => RepeaterBookResult.fromJson(m.cast<String, dynamic>()))
           .toList();
     } catch (e) {
-      throw RepeaterBookException('Could not parse RepeaterBook response: $e');
+      throw RepeaterBookException('无法解析 RepeaterBook 响应：$e');
     }
   }
 
