@@ -8,12 +8,12 @@
   "md5": "5890ffbabd3c8660c4ce420a875397a4",
   "recordCount": 92142,
   "overlay": {
-    "version": "2026.12.16",
-    "sourceDate": 20261216,
+    "version": "2026.12.23",
+    "sourceDate": 20261223,
     "url": "https://github.com/BI4APF-AC3QL/HTCommander/releases/download/callsign-db-ca/ised_amateur_overlay.cdb.xz",
     "compressed": true,
-    "sizeBytes": 9584,
-    "md5": "a399ab6ff931314ce803fd81aafea6e1",
-    "recordCount": 532
+    "sizeBytes": 10512,
+    "md5": "29da923ae44a339e2f8332e16d986f70",
+    "recordCount": 606
   }
 }
